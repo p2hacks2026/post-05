@@ -1,0 +1,13 @@
+# Xcode（project.yml から生成するのでコミットしない）
+*.xcodeproj/
+*.xcworkspace/
+xcuserdata/
+DerivedData/
+
+# Swift Package Manager
+.build/
+.swiftpm/
+Packages/AliveCore/.build/
+
+# macOS
+.DS_Store

@@ -1,0 +1,49 @@
+# XcodeGen の設定。Mac で `xcodegen generate` を実行すると ALIVE.xcodeproj ができる。
+# （.xcodeproj は手で編集せず、この設定から作り直す。チームで衝突しにくくするため）
+name: ALIVE
+options:
+  bundleIdPrefix: com.example
+  deploymentTarget:
+    iOS: "17.0"
+  developmentLanguage: ja
+
+packages:
+  AliveCore:
+    path: Packages/AliveCore
+
+targets:
+  ALIVE:
+    type: application
+    platform: iOS
+    sources:
+      - path: ALIVE
+    dependencies:
+      - package: AliveCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.alive
+        PRODUCT_NAME: ALIVE
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        # 署名は各自の Xcode で Team を選ぶ（ここには書かない）
+        CODE_SIGN_STYLE: Automatic
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: "AL!VE"
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIStatusBarStyle: UIStatusBarStyleLightContent
+        # アプリの画面は縦に固定し、顔だけが重力に合わせて起き直る
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: "AL!VE が眠っている間だけ、呼びかけ（「起きて」など）を聞いて目を覚ますために使います。録音は保存しません。"
+        INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: "呼びかけの言葉を端末の中だけで聞き分けるために使います。音声を外部に送りません。"
+
+schemes:
+  ALIVE:
+    build:
+      targets:
+        ALIVE: all
+    run:
+      config: Debug
+    test:
+      config: Debug
