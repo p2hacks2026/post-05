@@ -1,7 +1,7 @@
 # GitHub 利用ルール
  
 チームで開発するための最低限のルールです。これだけは必ず守ってください。
-![説明文](./README_Images/Githubの運用の基本.png)
+![説明文](./Documents_Images/Githubの運用の基本.png)
  
 ---
  
