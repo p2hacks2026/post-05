@@ -58,7 +58,6 @@ public final class MotionClassifier {
     public static let gravity = 9.80665
 
     private let cfg: MotionConfig
-    private var factor: Double
 
     private var ema: Double = 0
     private var quietSince: Ms?
@@ -72,12 +71,9 @@ public final class MotionClassifier {
     /// 休息中に軽く揺れた後、再び静止を通知する必要がある
     private var needsRestConfirm = false
 
-    public init(config: MotionConfig = .standard, sensitivityFactor: Double = 1) {
+    public init(config: MotionConfig = .standard) {
         cfg = config
-        factor = sensitivityFactor
     }
-
-    public func setSensitivity(_ f: Double) { factor = f }
 
     /// バックグラウンド復帰時など：過去の状態を捨てる
     public func reset() {
@@ -107,7 +103,6 @@ public final class MotionClassifier {
     /// muted=true の間（AL!VE 自身が振動・発音中）は判定を行わない。
     public func process(_ s: MotionSample, muted: Bool = false) -> [MotionEvent] {
         let c = cfg
-        let f = factor
         var out: [MotionEvent] = []
 
         let gUnit = s.accG.normalized
@@ -128,21 +123,21 @@ public final class MotionClassifier {
             return out
         }
 
-        let quiet = ema < c.stillAcc * f && gyro < c.stillGyro * f
+        let quiet = ema < c.stillAcc && gyro < c.stillGyro
 
         if resting {
             let tilt = restGravity.map { $0.angleDeg(to: s.accG) } ?? 0
-            if dyn >= c.strongShakeAcc * f {
+            if dyn >= c.strongShakeAcc {
                 leaveRest()
                 fire(.strongShake, s.t, &out)
                 return out
             }
-            if tilt >= c.liftTiltDeg * f || vertical >= c.liftVerticalAcc * f {
+            if tilt >= c.liftTiltDeg || vertical >= c.liftVerticalAcc {
                 leaveRest()
                 fire(.lift, s.t, &out)
                 return out
             }
-            if dyn >= c.lightShakeAcc * f {
+            if dyn >= c.lightShakeAcc {
                 if movingSince == nil { movingSince = s.t }
                 if let since = movingSince, s.t - since >= c.sustainedMoveToLiftMs {
                     leaveRest()
@@ -166,10 +161,10 @@ public final class MotionClassifier {
         }
 
         // 休息状態ではない（手に持っている・移動中）
-        if dyn >= c.strongShakeAcc * f {
+        if dyn >= c.strongShakeAcc {
             fire(.strongShake, s.t, &out)
         } else if gravityHistory.count > 1, let oldest = gravityHistory.first?.g {
-            if oldest.angleDeg(to: s.accG) >= c.tiltDeg * f && gyro > c.stillGyro {
+            if oldest.angleDeg(to: s.accG) >= c.tiltDeg && gyro > c.stillGyro {
                 fire(.tilt, s.t, &out)
             }
         }

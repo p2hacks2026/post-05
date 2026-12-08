@@ -49,8 +49,7 @@ public enum AliveConfig {
         drowsyToLightMs: 15 * TimeUnit.sec,
         lightToDeepMs: 3 * TimeUnit.min,
         resleepMs: 6 * TimeUnit.sec,
-        spontaneousDrowsyMs: 25 * TimeUnit.min,
-        focusStillToSleepMs: 4 * TimeUnit.sec
+        spontaneousDrowsyMs: 25 * TimeUnit.min
     )
 
     /// 端末が横になってから AL!VE が起き直るまで (ms)
@@ -77,41 +76,9 @@ public func emotionDurationMs(_ e: Emotion) -> Ms {
     case .confusion: return 1800
     case .sleepy: return 3500
     case .relief: return 2200
-    case .eating: return 800
     case .dizzy: return 3200
     case .neutral: return 0
     }
-}
-
-// MARK: - 報酬ルール（仮）
-
-public struct RewardRules: Sendable {
-    public var studyBlockMs: Ms = 10 * TimeUnit.min
-    public var perStudyBlock = 1
-    public var taskFirstComplete = 1
-    public var sessionGoal = 1
-    public var dailyAllTasks = 3
-    /// タスクの作成→完了→削除の繰り返しで稼げないよう、1日に報酬対象となるタスク数の上限
-    public var maxTaskRewardsPerDay = 10
-
-    public init() {}
-    public static let standard = RewardRules()
-}
-
-// MARK: - 育成
-
-public struct PetRules: Sendable {
-    public var satietyPerFood: Double = 15
-    public var moodPerFood: Double = 8
-    public var affectionPerFood: Double = 3
-    /// 満腹度が 1 減るまでの時間
-    public var satietyDecayEveryMs: Ms = 12 * TimeUnit.min
-    /// これ未満で「元気のない顔」。0 にはなるが死亡・苦痛は無い
-    public var hungryThreshold: Double = 25
-    public var fullThreshold: Double = 85
-
-    public init() {}
-    public static let standard = PetRules()
 }
 
 // MARK: - 仮想的な身体
@@ -168,19 +135,4 @@ public struct PhysicsConfig: Sendable {
 
     public init() {}
     public static let standard = PhysicsConfig()
-}
-
-// MARK: - 選択肢・上限
-
-public enum Options {
-    public static let focusPresetsMin = [15, 25, 30, 60]
-    public static let drowsyIntervalMin = [10, 25, 45, 60]
-    public static let volumes: [Double] = [0.3, 0.5, 0.7, 1]
-}
-
-public enum Limits {
-    public static let maxLedger = 500
-    public static let maxSessions = 1000
-    public static let maxTasks = 300
-    public static let maxTaskTitle = 80
 }

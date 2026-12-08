@@ -84,11 +84,6 @@ final class MotionClassifierTests: XCTestCase {
         XCTAssertTrue(c.resting)
     }
 
-    func testLowSensitivityIgnoresSmallShake() {
-        let c = MotionClassifier(sensitivityFactor: 1.5)
-        let r = feed(c, from: 0, for: 2000) { sample($0) }
-        XCTAssertFalse(feed(c, from: r.t, for: 100) { sample($0, acc: Vec3(0.9, 0, 0)) }.events.contains(.lightShake))
-    }
 }
 
 final class OrientationTests: XCTestCase {

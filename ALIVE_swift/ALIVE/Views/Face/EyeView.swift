@@ -38,13 +38,6 @@ struct EyeView: View {
                 .fill(color)
                 .frame(width: w, height: w * 0.42)
                 .offset(y: w * 0.15)
-        case .tired:
-            UnevenRoundedRectangle(topLeadingRadius: w * 0.2, bottomLeadingRadius: w / 2,
-                                   bottomTrailingRadius: w / 2, topTrailingRadius: w * 0.2)
-                .fill(color)
-                .frame(width: w * 0.95, height: w * 0.62)
-                .rotationEffect(.degrees(side == .left ? -8 : 8))
-                .offset(y: w * 0.175)
         case .wide:
             ZStack {
                 Circle().fill(color).frame(width: w * 1.22, height: w * 1.22)
