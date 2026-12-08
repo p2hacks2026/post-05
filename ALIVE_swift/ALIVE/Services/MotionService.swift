@@ -29,9 +29,9 @@ final class MotionService {
     private var physicsClients = 0
     private var asleep = false
 
-    init(muteGuard: SelfMotionGuard, sensitivityFactor: Double) {
+    init(muteGuard: SelfMotionGuard) {
         self.muteGuard = muteGuard
-        classifier = MotionClassifier(config: .standard, sensitivityFactor: sensitivityFactor)
+        classifier = MotionClassifier(config: .standard)
         classifyIntervalMs = MotionConfig.standard.updateIntervalMs
     }
 
@@ -51,8 +51,6 @@ final class MotionService {
         manager.stopDeviceMotionUpdates()
         latest = nil
     }
-
-    func setSensitivity(_ f: Double) { classifier.setSensitivity(f) }
 
     /// 眠っている間はサンプリングを落として省電力
     func setAsleep(_ v: Bool) {

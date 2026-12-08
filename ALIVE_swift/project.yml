@@ -35,8 +35,6 @@ targets:
         INFOPLIST_KEY_UIStatusBarStyle: UIStatusBarStyleLightContent
         # アプリの画面は縦に固定し、顔だけが重力に合わせて起き直る
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
-        INFOPLIST_KEY_NSMicrophoneUsageDescription: "AL!VE が眠っている間だけ、呼びかけ（「起きて」など）を聞いて目を覚ますために使います。録音は保存しません。"
-        INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: "呼びかけの言葉を端末の中だけで聞き分けるために使います。音声を外部に送りません。"
 
 schemes:
   ALIVE:

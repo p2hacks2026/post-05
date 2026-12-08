@@ -61,11 +61,6 @@ final class HapticsService {
         case .relief:
             // 安心：やわらかく、ふわっと消える
             return [Beat(at: 0, intensity: 0.35, sharpness: 0.05, duration: 0.35)]
-        case .eating:
-            // 食事：もぐもぐ
-            return [Beat(at: 0, intensity: 0.45, sharpness: 0.3),
-                    Beat(at: 0.16, intensity: 0.45, sharpness: 0.3),
-                    Beat(at: 0.32, intensity: 0.45, sharpness: 0.3)]
         case .dizzy:
             // 目が回る：ふらふらと弱まっていく
             return [Beat(at: 0, intensity: 0.7, sharpness: 0.4),

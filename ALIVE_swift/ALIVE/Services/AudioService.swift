@@ -6,7 +6,8 @@ import AliveCore
 @MainActor
 final class AudioService {
     var enabled = true
-    var volume: Float = 0.7
+    /// 再生音量（固定）
+    private let volume: Float = 0.7
 
     private let muteGuard: SelfMotionGuard
     private var players: [SoundName: AVAudioPlayer] = [:]
@@ -14,7 +15,7 @@ final class AudioService {
     /// 各音のおおよその長さ（ms）。センサーの自己ミュートに使う
     static let durationMs: [SoundName: Ms] = [
         .surprise: 350, .anger: 750, .joy: 450, .question: 400, .confusion: 600,
-        .yawn: 1100, .relief: 700, .chomp: 450, .dizzy: 1000,
+        .yawn: 1100, .relief: 700, .dizzy: 1000,
     ]
 
     init(muteGuard: SelfMotionGuard) {
@@ -36,7 +37,7 @@ final class AudioService {
     }
 
     func play(_ name: SoundName) {
-        guard enabled, volume > 0, let p = players[name] else { return }
+        guard enabled, let p = players[name] else { return }
         muteGuard.mute(for: (Self.durationMs[name] ?? 500) * 0.6)
         p.volume = volume
         p.currentTime = 0
@@ -45,7 +46,6 @@ final class AudioService {
 
     // MARK: オーディオセッション
     // 鳴き声は iPhone のサイレントスイッチを尊重する（.ambient）。
-    // 声で起こす機能が聞いている間だけ録音用に切り替える。
 
     static func useAmbientSession() {
         let s = AVAudioSession.sharedInstance()
@@ -55,11 +55,5 @@ final class AudioService {
         } catch {
             print("[audio] ambient session failed: \(error)")
         }
-    }
-
-    static func useRecordSession() throws {
-        let s = AVAudioSession.sharedInstance()
-        try s.setCategory(.record, mode: .measurement, options: [])
-        try s.setActive(true, options: .notifyOthersOnDeactivation)
     }
 }
