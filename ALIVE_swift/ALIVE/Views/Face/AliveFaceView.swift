@@ -6,6 +6,7 @@ import AliveCore
 /// 3つの層で動かす（外側から）：
 ///   1. 仮想的な身体（BodyPhysics）… 重力・慣性・ひねり・ゼリー感。画面座標
 ///   2. 起き直り … 端末を横にすると、顔だけが重力に合わせて回る
+///      （その内側で、設定画面・今日の睡眠画面に押されてずれる。FacePeek）
 ///   3. 表情の動き … まばたき・呼吸・視線・首かしげ・驚きのジャンプ・怒りの震え
 struct AliveFaceView: View {
     let spec: FaceSpec
@@ -19,6 +20,9 @@ struct AliveFaceView: View {
 
     @Environment(AliveEngine.self) private var engine
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.facePeek) private var peek
+    /// 表示する向き（RootView が決める。画面を開いている間は変わらない）
+    @Environment(\.faceOrientation) private var faceOrientation
 
     @State private var physics = BodyPhysics()
     @State private var blink: CGFloat = 1
@@ -37,12 +41,23 @@ struct AliveFaceView: View {
     var body: some View {
         let color = spec.asleep ? Palette.faceSleep : Palette.face
         let o = physics.offsets
-        // 目玉の慣性は画面座標で計算しているので、顔の向きの座標に直す
         let th = orientDeg * Double.pi / 180
-        let eyeX = gaze.width + CGFloat(o.eyeX * cos(th) + o.eyeY * sin(th))
-        let eyeY = gaze.height + CGFloat(-o.eyeX * sin(th) + o.eyeY * cos(th))
         // 横向きのときは画面に収まるよう少し小さく
         let sideScale = 1 - 0.13 * abs(sin(th))
+        // 設定画面・今日の睡眠画面に押されて、空いている場所へ縮みながらずれる
+        // （上下から押されるなら高さ、左右からなら幅を、空いている場所に収める）
+        let pushed = min(1, abs(peek.amount))
+        let pd = peek.direction
+        let extent = (abs(pd.dy) * width * 1.15 + abs(pd.dx) * width) * sideScale
+        // 視線の動きと感情記号のぶん、空いている場所の8割に収める
+        let fitScale = min(1, peek.room * 0.8 / extent)
+        let peekScale = 1 - (1 - fitScale) * pushed
+        // 起きていれば、出てきた画面のほうを見る（ランダムな視線より優先）。横は大きめに動かす
+        let lookX: CGFloat = spec.asleep ? 0 : -peek.amount * pd.dx * eyeSize * 0.22
+        let lookY: CGFloat = spec.asleep ? 0 : -peek.amount * pd.dy * eyeSize * 0.16
+        // 目玉の慣性は画面座標で計算しているので、顔の向きの座標に直す
+        let eyeX = gaze.width * (1 - pushed) + lookX + CGFloat(o.eyeX * cos(th) + o.eyeY * sin(th))
+        let eyeY = gaze.height * (1 - pushed) + lookY + CGFloat(-o.eyeX * sin(th) + o.eyeY * cos(th))
 
         ZStack {
             // 3. 表情の動き（顔自身の座標。ジャンプは顔にとっての「上」へ）
@@ -66,8 +81,15 @@ struct AliveFaceView: View {
                 .padding(.trailing, width * 0.08)
                 .offset(y: -width * 0.06)
         }
-        // 2. 起き直り
+        // 2. 起き直り（横向きの縮小）
         .scaleEffect(sideScale)
+        // 2. 押されてずれる（顔の座標。少し遅れてばねでついてくる）
+        //    縮小の外側でずらすので、ずれる量は縮小の影響を受けない
+        .animation(.spring(response: 0.32, dampingFraction: 0.62)) {
+            $0.scaleEffect(peekScale)
+                .offset(x: peek.amount * peek.shift * pd.dx, y: peek.amount * peek.shift * pd.dy)
+        }
+        // 2. 起き直り（回転）
         .rotationEffect(.degrees(orientDeg))
         // 1. 仮想的な身体
         .scaleEffect(x: o.sx, y: o.sy)
@@ -78,7 +100,7 @@ struct AliveFaceView: View {
         // ---- ライフサイクル ----
         .onAppear {
             onScreen = true
-            orientDeg = engine.alive.orientation.degrees
+            orientDeg = faceOrientation.degrees
             updatePhysics()
         }
         .onDisappear {
@@ -88,7 +110,7 @@ struct AliveFaceView: View {
         .onChange(of: reduceMotion) { updatePhysics() }
         .onChange(of: spec.asleep) { physics.asleep = spec.asleep }
         .onChange(of: pokeKey) { physics.poke() }
-        .onChange(of: engine.alive.orientation) { _, next in
+        .onChange(of: faceOrientation) { _, next in
             // 近い方向に回る。ばねで少し行き過ぎてから止まる
             let cur = orientDeg
             let delta = ((next.degrees - cur).truncatingRemainder(dividingBy: 360) + 540).truncatingRemainder(dividingBy: 360) - 180

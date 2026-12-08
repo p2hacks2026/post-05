@@ -1,22 +1,22 @@
 import SwiftUI
 import AliveCore
 
-/// 設定画面：音声・振動の ON/OFF
+/// 設定画面：音声・振動の ON/OFF。基本画面で上から下へスワイプすると開く（RootView）
 struct SettingsView: View {
     @Environment(AppStore.self) private var app
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                SectionTitle("音・振動")
-                toggleRow("鳴き声・効果音", binding(\.soundEnabled))
-                note("iPhoneのサイレントモード中は鳴きません。")
-                toggleRow("振動", binding(\.hapticsEnabled))
-            }
-            .padding(16)
-            .padding(.bottom, 32)
+        // 下から上へのスワイプで閉じるので、スクロールはしない（項目が少ないので収まる）
+        VStack(alignment: .leading, spacing: 0) {
+            SectionTitle("音・振動")
+            toggleRow("鳴き声・効果音", binding(\.soundEnabled))
+            note("iPhoneのサイレントモード中は鳴きません。")
+            toggleRow("振動", binding(\.hapticsEnabled))
+            Spacer(minLength: 0)
         }
-        .background(Palette.bgAwake)
+        .frame(maxWidth: 520)
+        .padding(16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func binding(_ kp: WritableKeyPath<Settings, Bool>) -> Binding<Bool> {
