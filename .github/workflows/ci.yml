@@ -1,0 +1,46 @@
+
+name: CI
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop]
+
+  workflow_dispatch:
+
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core-tests:
+    name: AliveCore のテスト
+    runs-on: ubuntu-latest
+    container: swift:6.0
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - name: swift test
+        working-directory: ALIVE_swift/Packages/AliveCore
+        run: swift test
+
+  app-build:
+    name: iOS アプリのビルド
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: XcodeGen を入れる
+        run: brew install xcodegen
+      - name: プロジェクトを生成
+        working-directory: ALIVE_swift
+        run: xcodegen generate
+      - name: ビルド（署名なし）
+        working-directory: ALIVE_swift
+        run: |
+          xcodebuild -version
+          xcodebuild -project ALIVE.xcodeproj -scheme ALIVE \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO build
