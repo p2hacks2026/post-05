@@ -20,6 +20,10 @@ struct AliveFaceView: View {
     /// cueSeq が変わるたびに、cue の動きを一度だけする（AliveState.cue）
     var cue: FaceCue?
     var cueSeq = 0
+    /// 目・口をタップした（nil なら目・口は触れない。目・口以外のタップは親が受ける）
+    var onTouchPart: ((TouchPart) -> Void)?
+    /// 顔をなでている（指が一定の距離動くたびに呼ぶ）
+    var onStroke: (() -> Void)?
 
     @Environment(AliveEngine.self) private var engine
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -43,6 +47,9 @@ struct AliveFaceView: View {
     @State private var peekLeft = false
     /// 表示した時点の cueSeq（表示し直したときに、前の動きをもう一度しないように）
     @State private var shownCueSeq: Int?
+    /// なでている指の、前回の位置と、まだ数えていない動いた距離
+    @State private var strokeLast: CGPoint?
+    @State private var strokeTravel: CGFloat = 0
 
     private var eyeSize: CGFloat { width * 0.2 }
     private var physicsOn: Bool { physicsEnabled && !reduceMotion && onScreen }
@@ -75,10 +82,18 @@ struct AliveFaceView: View {
                     EyeView(shape: peekLeft ? .half : spec.eyes, side: .left, size: eyeSize, color: color, bg: bg)
                     EyeView(shape: spec.eyes, side: .right, size: eyeSize, color: color, bg: bg)
                 }
+                // 目を触る（指で押しやすいよう、少し広めに受ける）
+                .contentShape(Rectangle().inset(by: -width * 0.04))
+                .onTapGesture { onTouchPart?(.eyes) }
+                .allowsHitTesting(onTouchPart != nil)
                 .scaleEffect(x: 1, y: blink)
                 .offset(x: eyeX, y: eyeY)
 
                 MouthView(shape: spec.mouth, width: width * 0.42, color: color, bg: bg)
+                    // 口を触る
+                    .contentShape(Rectangle().inset(by: -width * 0.03))
+                    .onTapGesture { onTouchPart?(.mouth) }
+                    .allowsHitTesting(onTouchPart != nil)
             }
             .scaleEffect(breathe * pop)
             .rotationEffect(.degrees(tilt + idleTilt))
@@ -104,6 +119,9 @@ struct AliveFaceView: View {
         .scaleEffect(x: o.sx, y: o.sy)
         .rotationEffect(.degrees(o.rot))
         .offset(x: o.x, y: o.y)
+        // なでる：顔の上で指を動かす（どの向きでもよい）
+        .contentShape(Rectangle())
+        .simultaneousGesture(strokeGesture, isEnabled: onStroke != nil)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("AL!VE: \(spec.label)")
         // ---- ライフサイクル ----
@@ -140,6 +158,28 @@ struct AliveFaceView: View {
         .task(id: "\(spec.lively)|\(reduceMotion)") { await gazeLoop() }
         .task(id: "\(spec.asleep)|\(reduceMotion)") { await breatheLoop() }
         .task(id: spec.mood) { await moodMotion() }
+    }
+
+    // MARK: なでる
+
+    /// 顔の幅の 1/4 動くごとに 1回「なでた」と数える
+    private var strokeGesture: some Gesture {
+        DragGesture(minimumDistance: 6, coordinateSpace: .local)
+            .onChanged { v in
+                if let last = strokeLast {
+                    strokeTravel += hypot(v.location.x - last.x, v.location.y - last.y)
+                }
+                strokeLast = v.location
+                let step = width * 0.25
+                while strokeTravel >= step {
+                    strokeTravel -= step
+                    onStroke?()
+                }
+            }
+            .onEnded { _ in
+                strokeLast = nil
+                strokeTravel = 0
+            }
     }
 
     // MARK: 物理

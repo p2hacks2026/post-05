@@ -23,6 +23,7 @@ struct MouthView: View {
             case .flat: MouthPath(part: .flat).stroke(color, style: stroke)
             case .wavy: MouthPath(part: .wavy).stroke(color, style: stroke)
             case .calm: MouthPath(part: .calm).stroke(color, style: stroke)
+            case .shut: MouthPath(part: .shut).stroke(color, style: stroke)
             }
         }
         .frame(width: width, height: width / 2)
@@ -31,7 +32,7 @@ struct MouthView: View {
 
 struct MouthPath: Shape {
     enum Part {
-        case smile, big, o, zigzag, yawnOuter, yawnInner, flat, wavy, calm
+        case smile, big, o, zigzag, yawnOuter, yawnInner, flat, wavy, calm, shut
     }
     let part: Part
 
@@ -72,6 +73,9 @@ struct MouthPath: Shape {
             path.addQuadCurve(to: p(140, 52), control: p(126, 38))
         case .calm:
             path.move(to: p(76, 46)); path.addQuadCurve(to: p(124, 46), control: p(100, 60))
+        case .shut:
+            // きゅっと結ぶ：短く、口角が少し下がる
+            path.move(to: p(84, 54)); path.addQuadCurve(to: p(116, 54), control: p(100, 44))
         }
         return path
     }

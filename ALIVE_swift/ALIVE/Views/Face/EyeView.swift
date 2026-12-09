@@ -32,6 +32,10 @@ struct EyeView: View {
             EyeArc(kind: .happy).stroke(color, style: StrokeStyle(lineWidth: stroke, lineCap: .round))
         case .soft:
             EyeArc(kind: .soft).stroke(color, style: StrokeStyle(lineWidth: stroke * 0.85, lineCap: .round))
+        case .squeeze:
+            // ＞＜（鼻の側がとがる）
+            EyeArc(kind: side == .left ? .squeezeLeft : .squeezeRight)
+                .stroke(color, style: StrokeStyle(lineWidth: stroke, lineCap: .round, lineJoin: .round))
         case .half:
             UnevenRoundedRectangle(topLeadingRadius: w * 0.08, bottomLeadingRadius: w / 2,
                                    bottomTrailingRadius: w / 2, topTrailingRadius: w * 0.08)
@@ -69,7 +73,7 @@ struct EyeView: View {
 
 /// 閉じた目・笑った目などの弧（viewBox 130×150 で設計した座標を拡大して描く）
 struct EyeArc: Shape {
-    enum Kind { case closed, happy, soft }
+    enum Kind { case closed, happy, soft, squeezeLeft, squeezeRight }
     let kind: Kind
 
     func path(in r: CGRect) -> Path {
@@ -87,6 +91,14 @@ struct EyeArc: Shape {
         case .soft:
             path.move(to: p(28, 85))
             path.addQuadCurve(to: p(102, 85), control: p(65, 60))
+        case .squeezeLeft:
+            path.move(to: p(30, 55))
+            path.addLine(to: p(100, 82))
+            path.addLine(to: p(30, 109))
+        case .squeezeRight:
+            path.move(to: p(100, 55))
+            path.addLine(to: p(30, 82))
+            path.addLine(to: p(100, 109))
         }
         return path
     }

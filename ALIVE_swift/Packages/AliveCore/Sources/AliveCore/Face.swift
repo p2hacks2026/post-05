@@ -2,10 +2,14 @@ import Foundation
 
 public enum EyeShape: String, Sendable {
     case open, wide, half, closed, happy, angry, tilt, soft, dizzy
+    /// ぎゅっと閉じた目（＞＜）
+    case squeeze
 }
 
 public enum MouthShape: String, Sendable {
     case calm, smile, big, o, zigzag, yawn, flat, wavy
+    /// きゅっと結んだ口
+    case shut
 }
 
 public enum SymbolKind: String, Sendable {
@@ -25,6 +29,7 @@ public enum FaceTone: String, Sendable {
 /// 表情の種類。アニメーション（跳ねる・震える等）と読み上げラベルに使う
 public enum FaceMood: String, Sendable {
     case surprise, anger, joy, confusion, question, sleepTalk, dizzy, yawn, relief
+    case content, squeeze, mouthShut
     case deepSleep, lightSleep, drowsy, groggy, normal
 
     public var label: String {
@@ -38,6 +43,9 @@ public enum FaceMood: String, Sendable {
         case .dizzy: return "目が回る"
         case .yawn: return "あくび"
         case .relief: return "安心"
+        case .content: return "なでられて嬉しい"
+        case .squeeze: return "目をぎゅっと閉じる"
+        case .mouthShut: return "口を閉じる"
         case .deepSleep: return "深い睡眠"
         case .lightSleep: return "浅い睡眠"
         case .drowsy: return "眠気"
@@ -84,6 +92,12 @@ public enum FaceDeriver {
         case .dizzy: return spec(.dizzy, .wavy, nil, .confusion, .dizzy, lively: false)
         case .sleepy: return spec(.half, .yawn, nil, .zzz, .yawn, lively: false)
         case .relief: return spec(.soft, .smile, nil, .relief, .relief)
+        case .content: return spec(.happy, .smile, nil, .joy, .content, lively: false)
+        case .squeeze:
+            // 眠そうなら、目を閉じたまま開かない
+            if sleep == .drowsy { return spec(.closed, .flat, nil, .zzz, .squeeze, lively: false) }
+            return spec(.squeeze, .shut, nil, .text, .squeeze, lively: false)
+        case .mouthShut: return spec(.wide, .shut, nil, .text, .mouthShut, lively: false)
         case .neutral: break
         }
 

@@ -18,12 +18,21 @@ struct HomeView: View {
         // 横向きにしたときに左右のずれとして目立つため）
         GeometryReader { geo in
             let faceWidth = min((geo.size.width - 32) * 0.92, geo.size.height * 0.5, 520)
-            AliveFaceView(spec: face, width: faceWidth, bg: bg, pokeKey: pokeKey, cue: alive.cue, cueSeq: alive.cueSeq)
+            AliveFaceView(spec: face, width: faceWidth, bg: bg, pokeKey: pokeKey, cue: alive.cue, cueSeq: alive.cueSeq,
+                          onTouchPart: { engine.dispatch(.touch($0)) },
+                          onStroke: { engine.dispatch(.stroke) })
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
+                // 目と口以外（顔の外も含む）のタップ。目・口のタップは AliveFaceView が受ける
                 .onTapGesture { touchFace() }
                 .accessibilityAddTraits(.isButton)
-                .accessibilityHint("タップしてなでる")
+                .accessibilityHint("タップすると喜ぶ。顔をなでることもできる")
+                // 顔がある場所。横向きでも収まるよう、顔の高さ（幅の1.15倍）の正方形にする
+                .preference(key: FaceRectKey.self, value: {
+                    let f = geo.frame(in: .global)
+                    let side = faceWidth * 1.15
+                    return CGRect(x: f.midX - side / 2, y: f.midY - side / 2, width: side, height: side)
+                }())
         }
         .ignoresSafeArea()
         .overlay(alignment: .bottom) {
@@ -44,6 +53,6 @@ struct HomeView: View {
     private func touchFace() {
         // 寝ているときは押し込まれもしない（インタラクション 39・46）
         if !engine.alive.isAsleep { pokeKey += 1 }
-        engine.dispatch(.touch)
+        engine.dispatch(.touch(.body))
     }
 }
