@@ -64,6 +64,8 @@ public enum FaceCue: String, Codable, Sendable, CaseIterable {
     case peekEye
     /// 寝たまま、もぞもぞと体を動かす
     case wiggle
+    /// 寝返りを打つ（寝ている間、一定の間隔で）
+    case rollOver
 }
 
 /// reducer が返す副作用。実行は呼び出し側（AliveEngine）が行う。
@@ -103,6 +105,15 @@ public struct AliveState: Equatable, Sendable {
     public var lastRudeWakeAt: Ms = -.infinity
     /// 深い眠りのときに、最後に名前を呼ばれた（まだ起きていない）時刻。続けてもう一度呼ばれたら起きる
     public var lastDeepCallAt: Ms = -.infinity
+    /// 寝息・いびきの周期が始まった時刻（呼吸の動き・音・Zzz をこれにそろえる）
+    public var sleepRhythmEpoch: Ms = 0
+    /// この時刻まではいびきが止まっている（強く揺らされた・名前を呼ばれた）。0 なら止まっていない
+    public var snoreQuietUntil: Ms = 0
+    /// 浅い眠りから深い眠りに移る時刻（寝息の1回分が終わる切れ目）。0 なら予定なし。
+    /// 音と顔は、この時刻ちょうどに寝息からいびきへ切り替える
+    public var deepAt: Ms = 0
+    /// 次に寝返りを打つ時刻。0 なら予定なし
+    public var nextRollAt: Ms = 0
     /// 眠そうなときに揺られた・なでられた・目を触られたあと、眠りに落ちる時刻。0 なら予定なし
     public var cradleSleepAt: Ms = 0
     /// 自発的な眠気で眠くなっているか

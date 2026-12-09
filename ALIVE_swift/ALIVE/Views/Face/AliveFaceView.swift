@@ -24,6 +24,8 @@ struct AliveFaceView: View {
     var onTouchPart: ((TouchPart) -> Void)?
     /// 顔をなでている（指が一定の距離動くたびに呼ぶ）
     var onStroke: (() -> Void)?
+    /// 寝ているときの寝息・いびきの周期（音と同じ周期で、呼吸・いびきの口・Zzz を動かす）
+    var sleepRhythm: SleepRhythm?
 
     @Environment(AliveEngine.self) private var engine
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -47,6 +49,12 @@ struct AliveFaceView: View {
     @State private var peekLeft = false
     /// 表示した時点の cueSeq（表示し直したときに、前の動きをもう一度しないように）
     @State private var shownCueSeq: Int?
+    /// 最新の寝息・いびきの周期（動いているループが読む）
+    @State private var liveRhythm: SleepRhythm?
+    /// いびきの強さ 0...1（口が開き、Zzz が膨らむ）
+    @State private var snore: CGFloat = 0
+    /// 寝返り：-1 左へ・0 まっすぐ・1 右へ
+    @State private var sleepLean: Double = 0
     /// なでている指の、前回の位置と、まだ数えていない動いた距離
     @State private var strokeLast: CGPoint?
     @State private var strokeTravel: CGFloat = 0
@@ -89,19 +97,21 @@ struct AliveFaceView: View {
                 .scaleEffect(x: 1, y: blink)
                 .offset(x: eyeX, y: eyeY)
 
-                MouthView(shape: spec.mouth, width: width * 0.42, color: color, bg: bg)
+                MouthView(shape: spec.mouth, width: width * 0.42, color: color, bg: bg, open: snore)
                     // 口を触る
                     .contentShape(Rectangle().inset(by: -width * 0.03))
                     .onTapGesture { onTouchPart?(.mouth) }
                     .allowsHitTesting(onTouchPart != nil)
             }
             .scaleEffect(breathe * pop)
-            .rotationEffect(.degrees(tilt + idleTilt))
-            .offset(x: shakeX, y: jumpY)
+            .rotationEffect(.degrees(tilt + idleTilt + sleepLean * 10))
+            .offset(x: shakeX + CGFloat(sleepLean) * width * 0.05, y: jumpY)
         }
         .frame(width: width, height: width * 1.15)
         .overlay(alignment: .topTrailing) {
             EmotionSymbolView(symbol: spec.symbol, tone: spec.tone, size: width * 0.26, mood: spec.mood)
+                // いびきに合わせて Zzz が膨らんだり縮んだりする
+                .scaleEffect(1 + 0.3 * snore, anchor: .bottomLeading)
                 .padding(.trailing, width * 0.08)
                 .offset(y: -width * 0.06)
         }
@@ -136,7 +146,16 @@ struct AliveFaceView: View {
             updatePhysics()
         }
         .onChange(of: reduceMotion) { updatePhysics() }
-        .onChange(of: spec.asleep) { physics.asleep = spec.asleep }
+        .onChange(of: spec.asleep) { _, asleep in
+            physics.asleep = asleep
+            // 起きたら、寝返りの傾きといびきの口を戻す
+            if !asleep {
+                withAnimation(.easeOut(duration: 0.5)) {
+                    sleepLean = 0
+                    snore = 0
+                }
+            }
+        }
         // 寝起きは弾むが控えめ（インタラクション 3）
         .onChange(of: pokeKey) { physics.poke(strength: spec.mood == .groggy ? 0.45 : 1) }
         .task(id: cueSeq) {
@@ -156,7 +175,15 @@ struct AliveFaceView: View {
         }
         .task(id: spec.lively) { await blinkLoop() }
         .task(id: "\(spec.lively)|\(reduceMotion)") { await gazeLoop() }
-        .task(id: "\(spec.asleep)|\(reduceMotion)") { await breatheLoop() }
+        // 寝息・いびき。いびきが止まったときだけやり直す（寝息 → いびきは、ループの中で切り替える）
+        .onChange(of: sleepRhythm, initial: true) { _, r in liveRhythm = r }
+        .task(id: "\(spec.asleep)|\(reduceMotion)|\(sleepRhythm == nil)|\(sleepRhythm?.quietUntil ?? 0)") {
+            if spec.asleep, sleepRhythm != nil {
+                await sleepRhythmLoop()
+            } else {
+                await breatheLoop()
+            }
+        }
         .task(id: spec.mood) { await moodMotion() }
     }
 
@@ -268,6 +295,10 @@ struct AliveFaceView: View {
             withAnimation(.easeInOut(duration: 0.3)) { peekLeft = true }
             if !(await pause(ms: 900)) { return }
             withAnimation(.easeInOut(duration: 0.4)) { peekLeft = false }
+        case .rollOver:
+            // ゆっくり寝返りを打つ（まっすぐ → 左右どちらか → まっすぐ …）
+            let next: Double = sleepLean != 0 ? 0 : (Bool.random() ? 1 : -1)
+            withAnimation(.easeInOut(duration: 2.4)) { sleepLean = next }
         case .wiggle:
             // もぞもぞと体を動かす
             for (x, deg, ms) in [(-4.0, -3.0, 220.0), (4, 3, 260), (-2, -1, 200), (0, 0, 240)] {
@@ -278,6 +309,70 @@ struct AliveFaceView: View {
                 if !(await pause(ms: ms)) { return }
             }
         }
+    }
+
+    // MARK: 寝息・いびき（音と同じ周期。深い眠りでは呼吸がさらに遅くなる）
+
+    private func sleepRhythmLoop() async {
+        guard !reduceMotion, var r = liveRhythm ?? sleepRhythm else {
+            breathe = 1
+            snore = 0
+            return
+        }
+        // いびきが止まっている間は、静かに待つ
+        let quiet = r.quietUntil - nowMs()
+        if quiet > 0 {
+            withAnimation(.easeOut(duration: 0.4)) {
+                breathe = 1
+                snore = 0
+            }
+            if !(await pause(ms: quiet)) { return }
+        }
+        while !Task.isCancelled {
+            // 寝息 → いびきの切り替え（deepAt）は、止めずにここで受け取る
+            r = liveRhythm ?? r
+            let now = nowMs()
+            var epoch = r.epoch
+            var deep = r.deep
+            if !deep, r.deepAt != 0, now >= r.deepAt {
+                epoch = r.deepAt
+                deep = true
+            }
+            var t = Self.rhythmTiming(deep: deep)
+            var untilInhale = t.inhaleStart - Self.phase(now, epoch, t.cycle)
+            if untilInhale < 0 { untilInhale += t.cycle }
+            if !deep, r.deepAt != 0, now + untilInhale >= r.deepAt {
+                // 次の寝息を吸う前にいびきに変わるので、いびきの周期で待つ
+                epoch = r.deepAt
+                deep = true
+                t = Self.rhythmTiming(deep: true)
+                untilInhale = t.inhaleStart - Self.phase(now, epoch, t.cycle)
+                if untilInhale < 0 { untilInhale += t.cycle }
+            }
+            if !(await pause(ms: untilInhale)) { return }
+            withAnimation(.easeInOut(duration: (t.inhaleEnd - t.inhaleStart) / 1000)) {
+                breathe = 1 + t.amp
+                if deep { snore = 1 }
+            }
+            if !(await pause(ms: t.inhaleEnd - t.inhaleStart)) { return }
+            withAnimation(.easeInOut(duration: (t.exhaleEnd - t.inhaleEnd) / 1000)) {
+                breathe = 1
+                snore = 0
+            }
+            if !(await pause(ms: t.exhaleEnd - t.inhaleEnd)) { return }
+        }
+    }
+
+    /// 音のファイルと同じ区切り（ms）：吸う inhaleStart〜inhaleEnd、吐く 〜exhaleEnd
+    private static func rhythmTiming(deep: Bool) -> (cycle: Double, inhaleStart: Double, inhaleEnd: Double, exhaleEnd: Double, amp: CGFloat) {
+        deep ? (AliveConfig.snoreCycleMs, 200, 2400, 4800, 0.03)
+             : (AliveConfig.breathCycleMs, 200, 2000, 4300, 0.025)
+    }
+
+    /// 周期の中の位置（epoch より前でも 0..<cycle に収める）
+    private static func phase(_ now: Ms, _ epoch: Ms, _ cycle: Double) -> Double {
+        let x = (now - epoch).truncatingRemainder(dividingBy: cycle)
+        return x < 0 ? x + cycle : x
     }
 
     // MARK: 呼吸（眠っている時はゆっくり深く）
@@ -337,5 +432,23 @@ struct AliveFaceView: View {
         default:
             break
         }
+    }
+}
+
+/// 寝息・いびきの周期（AliveState から）
+struct SleepRhythm: Equatable {
+    /// 周期の始まり（sleepRhythmEpoch）
+    var epoch: Ms
+    var deep: Bool
+    /// 寝息からいびきに切り替わる時刻（0 なら予定なし）
+    var deepAt: Ms = 0
+    /// この時刻まではいびきが止まっている
+    var quietUntil: Ms = 0
+
+    init(_ s: AliveState) {
+        epoch = s.sleepRhythmEpoch
+        deep = s.sleep == .deep
+        deepAt = s.deepAt
+        quietUntil = s.snoreQuietUntil
     }
 }

@@ -10,6 +10,8 @@ public enum MouthShape: String, Sendable {
     case calm, smile, big, o, zigzag, yawn, flat, wavy
     /// きゅっと結んだ口
     case shut
+    /// いびきをかく、少し開いた口（いびきに合わせて開き具合が変わる）
+    case snore
 }
 
 public enum SymbolKind: String, Sendable {
@@ -102,7 +104,7 @@ public enum FaceDeriver {
         }
 
         switch sleep {
-        case .deep: return spec(.closed, .flat, .zzz, .zzz, .deepSleep)
+        case .deep: return spec(.closed, .snore, .zzz, .zzz, .deepSleep)
         case .light: return spec(.closed, .flat, .z, .zzz, .lightSleep)
         case .drowsy: return spec(.half, .flat, nil, .zzz, .drowsy, lively: false)
         // 寝起き：画面は明るいが、目はまだ半分。まばたきはする（ぼんやり）
