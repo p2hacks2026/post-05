@@ -320,7 +320,7 @@ struct RootView: View {
     }
 
     /// 辺 edge の真ん中（揺れの支点）
-    private static func anchor(_ edge: Edge) -> UnitPoint {
+    nonisolated private static func anchor(_ edge: Edge) -> UnitPoint {
         switch edge {
         case .top: return .top
         case .bottom: return .bottom
