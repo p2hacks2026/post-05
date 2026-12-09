@@ -67,9 +67,9 @@ final class BodyPhysics {
         offsets = BodyOffsets()
     }
 
-    /// タップしたときに顔を押し込む
-    func poke() {
-        pendingPoke = config.pokeSpeed * width
+    /// タップしたときに顔を押し込む。strength は 1 が通常（寝起きは控えめ）
+    func poke(strength: Double = 1) {
+        pendingPoke = config.pokeSpeed * width * strength
     }
 
     fileprivate func step(timestamp: CFTimeInterval) {

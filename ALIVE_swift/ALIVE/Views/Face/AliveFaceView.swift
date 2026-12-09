@@ -17,6 +17,9 @@ struct AliveFaceView: View {
     var physicsEnabled = true
     /// 変わるたびに顔をつつく（タップの反動）
     var pokeKey = 0
+    /// cueSeq が変わるたびに、cue の動きを一度だけする（AliveState.cue）
+    var cue: FaceCue?
+    var cueSeq = 0
 
     @Environment(AliveEngine.self) private var engine
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -34,6 +37,12 @@ struct AliveFaceView: View {
     @State private var pop: CGFloat = 1
     @State private var orientDeg: Double = 0
     @State private var onScreen = false
+    /// 待機中にときどき首をかしげる角度
+    @State private var idleTilt: Double = 0
+    /// 寝たまま片目（左）がうっすら開きかけている
+    @State private var peekLeft = false
+    /// 表示した時点の cueSeq（表示し直したときに、前の動きをもう一度しないように）
+    @State private var shownCueSeq: Int?
 
     private var eyeSize: CGFloat { width * 0.2 }
     private var physicsOn: Bool { physicsEnabled && !reduceMotion && onScreen }
@@ -63,7 +72,7 @@ struct AliveFaceView: View {
             // 3. 表情の動き（顔自身の座標。ジャンプは顔にとっての「上」へ）
             VStack(spacing: width * 0.04) {
                 HStack(spacing: width * 0.14) {
-                    EyeView(shape: spec.eyes, side: .left, size: eyeSize, color: color, bg: bg)
+                    EyeView(shape: peekLeft ? .half : spec.eyes, side: .left, size: eyeSize, color: color, bg: bg)
                     EyeView(shape: spec.eyes, side: .right, size: eyeSize, color: color, bg: bg)
                 }
                 .scaleEffect(x: 1, y: blink)
@@ -72,7 +81,7 @@ struct AliveFaceView: View {
                 MouthView(shape: spec.mouth, width: width * 0.42, color: color, bg: bg)
             }
             .scaleEffect(breathe * pop)
-            .rotationEffect(.degrees(tilt))
+            .rotationEffect(.degrees(tilt + idleTilt))
             .offset(x: shakeX, y: jumpY)
         }
         .frame(width: width, height: width * 1.15)
@@ -99,6 +108,7 @@ struct AliveFaceView: View {
         .accessibilityLabel("AL!VE: \(spec.label)")
         // ---- ライフサイクル ----
         .onAppear {
+            shownCueSeq = cueSeq
             onScreen = true
             orientDeg = faceOrientation.degrees
             updatePhysics()
@@ -109,7 +119,12 @@ struct AliveFaceView: View {
         }
         .onChange(of: reduceMotion) { updatePhysics() }
         .onChange(of: spec.asleep) { physics.asleep = spec.asleep }
-        .onChange(of: pokeKey) { physics.poke() }
+        // 寝起きは弾むが控えめ（インタラクション 3）
+        .onChange(of: pokeKey) { physics.poke(strength: spec.mood == .groggy ? 0.45 : 1) }
+        .task(id: cueSeq) {
+            guard let shown = shownCueSeq, cueSeq != shown, let cue else { return }
+            await play(cue)
+        }
         .onChange(of: faceOrientation) { _, next in
             // 近い方向に回る。ばねで少し行き過ぎてから止まる
             let cur = orientDeg
@@ -175,6 +190,53 @@ struct AliveFaceView: View {
             let tx: Double = Double.random(in: 0..<1) < 0.4 ? 0 : Double.random(in: -1...1) * e * 0.22
             let ty: Double = Double.random(in: -1...1) * e * 0.08
             withAnimation(.easeOut(duration: 0.16)) { gaze = CGSize(width: tx, height: ty) }
+            // ときどき首をかしげる（インタラクション 23）
+            if spec.mood == .normal, Double.random(in: 0..<1) < 0.15 {
+                let deg = Double.random(in: 0..<1) < 0.5 ? -7.0 : 7.0
+                withAnimation(.spring(response: 0.5, dampingFraction: 0.6)) { idleTilt = deg }
+                if !(await pause(ms: Double.random(in: 900...1600))) { return }
+                withAnimation(.spring(response: 0.5, dampingFraction: 0.7)) { idleTilt = 0 }
+            }
+        }
+        withAnimation(.easeOut(duration: 0.3)) { idleTilt = 0 }
+    }
+
+    // MARK: 一度だけの動き（AliveState.cue）
+
+    private func play(_ cue: FaceCue) async {
+        peekLeft = false
+        switch cue {
+        case .blink:
+            // 目をぱちくり
+            await blinkOnce()
+            if !(await pause(ms: 110)) { return }
+            await blinkOnce()
+        case .lookAround:
+            // きょろきょろと声の主を探す
+            let e = eyeSize
+            for (x, ms) in [(-0.26, 260.0), (0.26, 300), (0, 200)] {
+                withAnimation(.easeInOut(duration: ms / 1000 * 0.7)) { gaze = CGSize(width: x * e, height: -0.04 * e) }
+                if !(await pause(ms: ms)) { return }
+            }
+        case .slowWake:
+            // 閉じた目がゆっくり開く
+            blink = 0.08
+            withAnimation(.easeOut(duration: 1.4)) { blink = 1 }
+        case .peekEye:
+            // 片目がうっすら開きかけて、また閉じる
+            if !(await pause(ms: 250)) { return }
+            withAnimation(.easeInOut(duration: 0.3)) { peekLeft = true }
+            if !(await pause(ms: 900)) { return }
+            withAnimation(.easeInOut(duration: 0.4)) { peekLeft = false }
+        case .wiggle:
+            // もぞもぞと体を動かす
+            for (x, deg, ms) in [(-4.0, -3.0, 220.0), (4, 3, 260), (-2, -1, 200), (0, 0, 240)] {
+                withAnimation(.easeInOut(duration: ms / 1000)) {
+                    shakeX = x
+                    idleTilt = deg
+                }
+                if !(await pause(ms: ms)) { return }
+            }
         }
     }
 

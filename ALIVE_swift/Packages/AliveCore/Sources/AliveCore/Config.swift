@@ -56,10 +56,18 @@ public enum AliveConfig {
     public static let orientReactionAwakeMs: Ms = 750
     public static let orientReactionAsleepMs: Ms = 1600
 
-    /// 怒りっぽさの減衰（1秒あたり）
-    public static let grumpinessDecayPerSec: Double = 0.5
-    /// 起こされた直後、置かれると安心する猶予
-    public static let reliefWindowMs: Ms = 60 * TimeUnit.sec
+    /// 寝起きから、目がぱっちり開いて通常に戻るまで（ユーザが決定）
+    public static let groggyMs: Ms = 20 * TimeUnit.sec
+    /// 起きてからこの時間のうちに置かれたら、早めに眠くなる
+    public static let earlyDozeWindowMs: Ms = 60 * TimeUnit.sec
+    /// 前に無理に起こされてからこの時間のうちに、また持ち上げて起こすと怒る（2回目から。ユーザが決定）
+    public static let rudeWakeAngerWindowMs: Ms = 10 * TimeUnit.min
+    /// 眠そうなときに揺られてから、眠りに落ちるまで
+    public static let cradleToSleepMs: Ms = 4 * TimeUnit.sec
+    /// 浅い眠りで弱く揺らしたとき、片目がうっすら開きかける確率
+    public static let peekEyeChance: Double = 0.35
+    /// 名前を呼ばれて、声の主を探してから返事をするまで
+    public static let lookAroundMs: Ms = 900
 
     /// 起きている／眠っている間の TICK 間隔 (秒)
     public static let tickAwakeSec: Double = 0.4

@@ -18,7 +18,7 @@ struct HomeView: View {
         // 横向きにしたときに左右のずれとして目立つため）
         GeometryReader { geo in
             let faceWidth = min((geo.size.width - 32) * 0.92, geo.size.height * 0.5, 520)
-            AliveFaceView(spec: face, width: faceWidth, bg: bg, pokeKey: pokeKey)
+            AliveFaceView(spec: face, width: faceWidth, bg: bg, pokeKey: pokeKey, cue: alive.cue, cueSeq: alive.cueSeq)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
                 .onTapGesture { touchFace() }
@@ -42,7 +42,8 @@ struct HomeView: View {
     }
 
     private func touchFace() {
-        pokeKey += 1
+        // 寝ているときは押し込まれもしない（インタラクション 39・46）
+        if !engine.alive.isAsleep { pokeKey += 1 }
         engine.dispatch(.touch)
     }
 }

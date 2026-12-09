@@ -25,7 +25,7 @@ public enum FaceTone: String, Sendable {
 /// 表情の種類。アニメーション（跳ねる・震える等）と読み上げラベルに使う
 public enum FaceMood: String, Sendable {
     case surprise, anger, joy, confusion, question, sleepTalk, dizzy, yawn, relief
-    case deepSleep, lightSleep, drowsy, normal
+    case deepSleep, lightSleep, drowsy, groggy, normal
 
     public var label: String {
         switch self {
@@ -41,6 +41,7 @@ public enum FaceMood: String, Sendable {
         case .deepSleep: return "深い睡眠"
         case .lightSleep: return "浅い睡眠"
         case .drowsy: return "眠気"
+        case .groggy: return "寝起き"
         case .normal: return "通常"
         }
     }
@@ -90,6 +91,8 @@ public enum FaceDeriver {
         case .deep: return spec(.closed, .flat, .zzz, .zzz, .deepSleep)
         case .light: return spec(.closed, .flat, .z, .zzz, .lightSleep)
         case .drowsy: return spec(.half, .flat, nil, .zzz, .drowsy, lively: false)
+        // 寝起き：画面は明るいが、目はまだ半分。まばたきはする（ぼんやり）
+        case .groggy: return spec(.half, .calm, nil, .text, .groggy)
         case .awake: break
         }
         return spec(.open, .calm, nil, .text, .normal)
