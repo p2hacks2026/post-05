@@ -222,13 +222,22 @@ final class AliveMachineTests: XCTestCase {
 
     // MARK: 名前を呼ぶ
 
-    func testCallingNameWakesGentlyFromDeepSleep() {
+    func testCallingNameTwiceWakesGentlyFromDeepSleep() {
         let t0: Ms = 1_000_000
         var s = sleepAt(t0)
         s = play(s, ticks(from: t0 + 40_000, to: t0 + 40_000 + T.lightToDeepMs + 2000)).s
         XCTAssertEqual(s.sleep, .deep)
-        let now = t0 + 40_000 + T.lightToDeepMs + 3000
-        let r = play(s, [Step(event: .calledByName, now: now)])
+        // 1回目は起きない
+        let first = t0 + 40_000 + T.lightToDeepMs + 3000
+        let once = play(s, [Step(event: .calledByName, now: first)])
+        XCTAssertEqual(once.s.sleep, .deep)
+        XCTAssertTrue(once.effects.isEmpty)
+        // 30秒より空けて呼んでも、1回目と数え直す
+        let late = play(once.s, [Step(event: .calledByName, now: first + AliveConfig.deepSleepRecallWindowMs + 1)])
+        XCTAssertEqual(late.s.sleep, .deep)
+        // 続けてもう一度呼ぶと起きる
+        let now = first + AliveConfig.deepSleepRecallWindowMs + 5000
+        let r = play(late.s, [Step(event: .calledByName, now: now)])
         // 驚かず、怒らずに、閉じた目がゆっくり開いて寝起きになる
         XCTAssertEqual(r.s.sleep, .groggy)
         XCTAssertEqual(r.s.emotion, .neutral)
@@ -273,6 +282,14 @@ final class AliveMachineTests: XCTestCase {
         let r = play(AliveState(now: t0), [Step(event: .appBackground, now: t0), Step(event: .calledByName, now: t0 + 100)])
         XCTAssertEqual(r.s.emotion, .neutral)
         XCTAssertTrue(r.effects.isEmpty)
+    }
+
+    func testCallingNameOnceWakesFromLightSleep() {
+        let s = sleepAt(0)
+        XCTAssertEqual(s.sleep, .light)
+        let r = play(s, [Step(event: .calledByName, now: s.lastTickAt + 10)])
+        XCTAssertEqual(r.s.sleep, .groggy)
+        XCTAssertEqual(r.s.cue, .slowWake)
     }
 
     // MARK: 寝起き

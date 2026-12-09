@@ -101,6 +101,8 @@ public struct AliveState: Equatable, Sendable {
     public var wokeAt: Ms = -.infinity
     /// 最後に持ち上げるなどして無理に起こされた時刻（何度も起こされたら怒る）
     public var lastRudeWakeAt: Ms = -.infinity
+    /// 深い眠りのときに、最後に名前を呼ばれた（まだ起きていない）時刻。続けてもう一度呼ばれたら起きる
+    public var lastDeepCallAt: Ms = -.infinity
     /// 眠そうなときに揺られた・なでられた・目を触られたあと、眠りに落ちる時刻。0 なら予定なし
     public var cradleSleepAt: Ms = 0
     /// 自発的な眠気で眠くなっているか

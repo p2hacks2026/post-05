@@ -73,6 +73,8 @@ public enum AliveConfig {
     public static let rapidTapsToAngerGroggy = 3
     /// 眠そうなときになでられて・目を触られてから、眠りに落ちるまで
     public static let soothedToSleepMs: Ms = 6 * TimeUnit.sec
+    /// 深い眠りでは、名前を1回呼んでも起きない。この時間のうちにもう一度呼ばれたら起きる（ユーザが決定）
+    public static let deepSleepRecallWindowMs: Ms = 30 * TimeUnit.sec
     /// 名前を呼ばれて、声の主を探してから返事をするまで
     public static let lookAroundMs: Ms = 900
 
