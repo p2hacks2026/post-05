@@ -1,0 +1,155 @@
+import XCTest
+@testable import AliveCore
+
+private let min: Ms = 60 * 1000
+private let hour: Ms = 60 * min
+
+private func state(_ sleep: SleepStage, suspended: Bool = false) -> AliveState {
+    var s = AliveState(now: 0)
+    s.sleep = sleep
+    s.suspended = suspended
+    return s
+}
+
+final class SleepLogTests: XCTestCase {
+    func testRecordsActivityChanges() {
+        var log = SleepLog()
+        let t0 = 100 * hour
+        log.open(state: state(.awake), now: t0)
+        log.record(prev: state(.awake), event: .tick, next: state(.drowsy), now: t0 + 10 * min)
+        log.record(prev: state(.drowsy), event: .tick, next: state(.light), now: t0 + 20 * min)
+        log.record(prev: state(.light), event: .tick, next: state(.deep), now: t0 + 30 * min)
+
+        // drowsy は起きている、light と deep は寝ている。同じ過ごし方は区切らない
+        XCTAssertEqual(log.timeline(from: t0, to: t0 + hour), [
+            ActivitySegment(.awake, t0, t0 + 20 * min),
+            ActivitySegment(.asleep, t0 + 20 * min, t0 + hour),
+        ])
+    }
+
+    func testBackgroundIsClosed() {
+        var log = SleepLog()
+        let t0 = 100 * hour
+        log.open(state: state(.awake), now: t0)
+        log.record(prev: state(.awake), event: .appBackground, next: state(.awake, suspended: true), now: t0 + 10 * min)
+        log.record(prev: state(.awake, suspended: true), event: .appForeground, next: state(.awake), now: t0 + 40 * min)
+
+        XCTAssertEqual(log.timeline(from: t0, to: t0 + hour), [
+            ActivitySegment(.awake, t0, t0 + 10 * min),
+            ActivitySegment(.closed, t0 + 10 * min, t0 + 40 * min),
+            ActivitySegment(.awake, t0 + 40 * min, t0 + hour),
+        ])
+    }
+
+    func testRelaunchFillsGapAsClosed() {
+        var log = SleepLog()
+        let t0 = 100 * hour
+        log.open(state: state(.awake), now: t0)
+        log.record(prev: state(.awake), event: .tick, next: state(.light), now: t0 + 10 * min)
+        log.see(now: t0 + 30 * min) // ここで強制終了された
+        log.open(state: state(.awake), now: t0 + 2 * hour)
+
+        XCTAssertEqual(log.timeline(from: t0, to: t0 + 3 * hour), [
+            ActivitySegment(.awake, t0, t0 + 10 * min),
+            ActivitySegment(.asleep, t0 + 10 * min, t0 + 30 * min),
+            ActivitySegment(.closed, t0 + 30 * min, t0 + 2 * hour),
+            ActivitySegment(.awake, t0 + 2 * hour, t0 + 3 * hour),
+        ])
+    }
+
+    func testTimeBeforeRecordingIsClosed() {
+        var log = SleepLog()
+        let t0 = 100 * hour
+        log.open(state: state(.awake), now: t0)
+        XCTAssertEqual(log.timeline(from: t0 - hour, to: t0 + hour), [
+            ActivitySegment(.closed, t0 - hour, t0),
+            ActivitySegment(.awake, t0, t0 + hour),
+        ])
+        // 記録が始まる前は全部閉じている扱い
+        XCTAssertEqual(SleepLog().timeline(from: t0, to: t0 + hour), [ActivitySegment(.closed, t0, t0 + hour)])
+    }
+
+    func testLiftWakeIsMarked() {
+        var log = SleepLog()
+        let t0 = 100 * hour
+        log.open(state: state(.light), now: t0)
+        // 揺らして起きたときは付けない
+        log.record(prev: state(.light), event: .motion(.strongShake), next: state(.awake), now: t0 + min)
+        log.record(prev: state(.awake), event: .tick, next: state(.light), now: t0 + 10 * min)
+        XCTAssertTrue(log.record(prev: state(.deep), event: .motion(.lift), next: state(.awake), now: t0 + 20 * min))
+        // 起きているときに持ち上げても付けない
+        log.record(prev: state(.awake), event: .motion(.lift), next: state(.awake), now: t0 + 30 * min)
+
+        XCTAssertEqual(log.wakes(from: t0, to: t0 + hour), [WakeMark(.lifted, at: t0 + 20 * min)])
+    }
+
+    func testVoiceWakeIsMarked() {
+        var log = SleepLog()
+        let t0 = 100 * hour
+        log.open(state: state(.deep), now: t0)
+        XCTAssertTrue(log.record(prev: state(.deep), event: .calledByName, next: state(.awake), now: t0 + min))
+        // 起きているときに名前を呼んでも付けない
+        log.record(prev: state(.awake), event: .calledByName, next: state(.awake), now: t0 + 2 * min)
+
+        XCTAssertEqual(log.wakes(from: t0, to: t0 + hour), [WakeMark(.voice, at: t0 + min)])
+    }
+
+    func testOldRecordsArePruned() {
+        var log = SleepLog()
+        let t0 = 100 * hour
+        log.open(state: state(.awake), now: t0)
+        log.record(prev: state(.awake), event: .tick, next: state(.light), now: t0 + hour)
+        log.record(prev: state(.deep), event: .motion(.lift), next: state(.awake), now: t0 + 2 * hour)
+        log.open(state: state(.awake), now: t0 + 30 * hour)
+        XCTAssertTrue(log.wakes.isEmpty)
+        XCTAssertTrue(log.segments.allSatisfy { $0.end >= t0 + 30 * hour - SleepLog.retentionMs })
+    }
+
+    func testCodableRoundTrip() throws {
+        var log = SleepLog()
+        log.open(state: state(.awake), now: 1000)
+        log.record(prev: state(.light), event: .motion(.lift), next: state(.awake), now: 5000)
+        let decoded = try JSONDecoder().decode(SleepLog.self, from: JSONEncoder().encode(log))
+        XCTAssertEqual(decoded, log)
+    }
+}
+
+final class SleepDonutTests: XCTestCase {
+    private let segs = [
+        ActivitySegment(.closed, 0, 6 * hour),
+        ActivitySegment(.awake, 6 * hour, 9 * hour),
+        ActivitySegment(.asleep, 9 * hour, 12 * hour),
+    ]
+
+    func testTimeProportionalWhenNotCollapsed() {
+        let arcs = SleepDonut.arcs(segs, collapse: 0)
+        XCTAssertEqual(arcs.map(\.sweep), [0.5, 0.25, 0.25])
+        XCTAssertEqual(arcs.map(\.start), [0, 0.5, 0.75])
+    }
+
+    func testClosedShrinksAway() {
+        let arcs = SleepDonut.arcs(segs, collapse: 1)
+        XCTAssertEqual(arcs.map(\.sweep), [0, 0.5, 0.5])
+        let half = SleepDonut.arcs(segs, collapse: 0.5)
+        // 閉じている 6時間 × 0.5 = 3時間と、起きている 3時間・寝ている 3時間で、3等分
+        XCTAssertEqual(half.map(\.sweep), [1.0 / 3, 1.0 / 3, 1.0 / 3], accuracy: 1e-9)
+        XCTAssertEqual(half.reduce(0) { $0 + $1.sweep }, 1, accuracy: 1e-9)
+    }
+
+    func testPositionFollowsCollapse() {
+        XCTAssertEqual(SleepDonut.position(of: 9 * hour, in: segs, collapse: 0)!, 0.75, accuracy: 1e-9)
+        XCTAssertEqual(SleepDonut.position(of: 9 * hour, in: segs, collapse: 1)!, 0.5, accuracy: 1e-9)
+        XCTAssertNil(SleepDonut.position(of: 13 * hour, in: segs, collapse: 0))
+    }
+
+    func testNothingToDrawWhenOnlyClosed() {
+        let closed = [ActivitySegment(.closed, 0, 12 * hour)]
+        XCTAssertEqual(SleepDonut.arcs(closed, collapse: 0).map(\.sweep), [1])
+        XCTAssertTrue(SleepDonut.arcs(closed, collapse: 1).isEmpty)
+    }
+}
+
+private func XCTAssertEqual(_ a: [Double], _ b: [Double], accuracy: Double, file: StaticString = #filePath, line: UInt = #line) {
+    XCTAssertEqual(a.count, b.count, file: file, line: line)
+    for (x, y) in zip(a, b) { XCTAssertEqual(x, y, accuracy: accuracy, file: file, line: line) }
+}

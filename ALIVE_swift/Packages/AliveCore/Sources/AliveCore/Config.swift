@@ -49,18 +49,41 @@ public enum AliveConfig {
         drowsyToLightMs: 15 * TimeUnit.sec,
         lightToDeepMs: 3 * TimeUnit.min,
         resleepMs: 6 * TimeUnit.sec,
-        spontaneousDrowsyMs: 25 * TimeUnit.min,
-        focusStillToSleepMs: 4 * TimeUnit.sec
+        spontaneousDrowsyMs: 25 * TimeUnit.min
     )
 
     /// 端末が横になってから AL!VE が起き直るまで (ms)
     public static let orientReactionAwakeMs: Ms = 750
     public static let orientReactionAsleepMs: Ms = 1600
 
-    /// 怒りっぽさの減衰（1秒あたり）
-    public static let grumpinessDecayPerSec: Double = 0.5
-    /// 起こされた直後、置かれると安心する猶予
-    public static let reliefWindowMs: Ms = 60 * TimeUnit.sec
+    /// 寝起きから、目がぱっちり開いて通常に戻るまで（ユーザが決定）
+    public static let groggyMs: Ms = 20 * TimeUnit.sec
+    /// 起きてからこの時間のうちに置かれたら、早めに眠くなる
+    public static let earlyDozeWindowMs: Ms = 60 * TimeUnit.sec
+    /// 前に無理に起こされてからこの時間のうちに、また持ち上げて起こすと怒る（2回目から。ユーザが決定）
+    public static let rudeWakeAngerWindowMs: Ms = 10 * TimeUnit.min
+    /// 眠そうなときに揺られてから、眠りに落ちるまで
+    public static let cradleToSleepMs: Ms = 4 * TimeUnit.sec
+    /// 浅い眠りで弱く揺らしたとき、片目がうっすら開きかける確率
+    public static let peekEyeChance: Double = 0.35
+    /// 連続タップ：この時間のうちに、この回数タップされたら怒る（ユーザが決定）
+    public static let rapidTapWindowMs: Ms = 2 * TimeUnit.sec
+    public static let rapidTapsToAnger = 5
+    /// 寝起きは機嫌が悪く、少ない回数で怒る
+    public static let rapidTapsToAngerGroggy = 3
+    /// 眠そうなときになでられて・目を触られてから、眠りに落ちるまで
+    public static let soothedToSleepMs: Ms = 6 * TimeUnit.sec
+    /// 深い眠りでは、名前を1回呼んでも起きない。この時間のうちにもう一度呼ばれたら起きる（ユーザが決定）
+    public static let deepSleepRecallWindowMs: Ms = 30 * TimeUnit.sec
+    /// 寝息の1周期（浅い眠り）と、いびきの1周期（深い眠り。呼吸がさらに遅くなる）。音のファイルの長さと同じ
+    public static let breathCycleMs: Ms = 4800
+    public static let snoreCycleMs: Ms = 6000
+    /// 深い眠りで強く揺らされた・名前を呼ばれたとき、いびきが止まっている時間
+    public static let snoreQuietMs: Ms = 2500
+    /// 寝ている間に寝返りを打つ間隔（±15% の揺らぎ）
+    public static let rollOverMs: Ms = 45 * TimeUnit.sec
+    /// 名前を呼ばれて、声の主を探してから返事をするまで（体ごと左・右・左と見回して、正面に戻る）
+    public static let lookAroundMs: Ms = 1300
 
     /// 起きている／眠っている間の TICK 間隔 (秒)
     public static let tickAwakeSec: Double = 0.4
@@ -77,41 +100,12 @@ public func emotionDurationMs(_ e: Emotion) -> Ms {
     case .confusion: return 1800
     case .sleepy: return 3500
     case .relief: return 2200
-    case .eating: return 800
     case .dizzy: return 3200
+    case .content: return 1600
+    case .squeeze: return 1400
+    case .mouthShut: return 1200
     case .neutral: return 0
     }
-}
-
-// MARK: - 報酬ルール（仮）
-
-public struct RewardRules: Sendable {
-    public var studyBlockMs: Ms = 10 * TimeUnit.min
-    public var perStudyBlock = 1
-    public var taskFirstComplete = 1
-    public var sessionGoal = 1
-    public var dailyAllTasks = 3
-    /// タスクの作成→完了→削除の繰り返しで稼げないよう、1日に報酬対象となるタスク数の上限
-    public var maxTaskRewardsPerDay = 10
-
-    public init() {}
-    public static let standard = RewardRules()
-}
-
-// MARK: - 育成
-
-public struct PetRules: Sendable {
-    public var satietyPerFood: Double = 15
-    public var moodPerFood: Double = 8
-    public var affectionPerFood: Double = 3
-    /// 満腹度が 1 減るまでの時間
-    public var satietyDecayEveryMs: Ms = 12 * TimeUnit.min
-    /// これ未満で「元気のない顔」。0 にはなるが死亡・苦痛は無い
-    public var hungryThreshold: Double = 25
-    public var fullThreshold: Double = 85
-
-    public init() {}
-    public static let standard = PetRules()
 }
 
 // MARK: - 仮想的な身体
@@ -168,19 +162,4 @@ public struct PhysicsConfig: Sendable {
 
     public init() {}
     public static let standard = PhysicsConfig()
-}
-
-// MARK: - 選択肢・上限
-
-public enum Options {
-    public static let focusPresetsMin = [15, 25, 30, 60]
-    public static let drowsyIntervalMin = [10, 25, 45, 60]
-    public static let volumes: [Double] = [0.3, 0.5, 0.7, 1]
-}
-
-public enum Limits {
-    public static let maxLedger = 500
-    public static let maxSessions = 1000
-    public static let maxTasks = 300
-    public static let maxTaskTitle = 80
 }

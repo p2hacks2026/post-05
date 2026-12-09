@@ -5,35 +5,41 @@ import AliveCore
 
 /// AL!VE を「生かす」中心。Expo 版の useAliveStore + useAliveEngine にあたる。
 ///
-///   センサー／タップ／声／デバッグ／集中画面
+///   センサー／タップ
 ///     → dispatch(event)
 ///     → AliveMachine.reduce（純粋関数）
 ///     → { 新しい状態, effects[] }
-///     → effects（振動・音・睡眠記録・起こされた回数）をサービスで実行
+///     → effects（振動・音）をサービスで実行
 ///
-/// ほかに、定期的な TICK、バックグラウンド・復帰、設定の反映、声の待ち受けの開始・停止を受け持つ。
+/// ほかに、定期的な TICK、バックグラウンド・復帰、設定の反映、
+/// 名前で呼ばれたかの判定（VoiceService で聞こえた言葉 → NameMatcher）を受け持つ。
 @MainActor
 @Observable
 final class AliveEngine {
     private(set) var alive = AliveState(now: nowMs())
     /// センサーが使えるか（nil = 確認前）
     private(set) var sensorAvailable: Bool?
-    /// 声の待ち受けの状態（設定画面に表示）
-    private(set) var voiceStatus: VoiceWakeService.Status = .off
 
     let app: AppStore
     let motion: MotionService
+    let voice: VoiceService
     private let muteGuard: SelfMotionGuard
     private let haptics: HapticsService
     private let audio: AudioService
-    private let voice: VoiceWakeService
+    /// 寝息・いびき
+    private let sleepSound = SleepSoundService()
 
-    /// 現在記録中の睡眠の開始時刻
-    @ObservationIgnored private var sleepOpenAt: Ms?
     @ObservationIgnored private var tickTask: Task<Void, Never>?
-    @ObservationIgnored private var lastDecayCheck: Ms = 0
     @ObservationIgnored private var isActive = true
     @ObservationIgnored private var started = false
+    /// 睡眠の記録を最後に保存した時刻。強制終了に備えて、変化がなくても時々保存する
+    @ObservationIgnored private var sleepLogSavedAt: Ms = 0
+    private static let sleepLogSaveIntervalMs: Ms = 60 * 1000
+    /// 登録した呼び名の読み
+    @ObservationIgnored private var nameMatcher: NameMatcher
+    /// 最後に名前で呼ばれたと判定した時刻（続けて何度も反応しないように）
+    @ObservationIgnored private var lastCallAt: Ms = 0
+    private static let callCooldownMs: Ms = 1500
 
     init(app: AppStore) {
         self.app = app
@@ -42,54 +48,121 @@ final class AliveEngine {
         muteGuard = guardTimer
         haptics = HapticsService(muteGuard: guardTimer)
         audio = AudioService(muteGuard: guardTimer)
-        motion = MotionService(muteGuard: guardTimer, sensitivityFactor: app.settings.sensitivity.factor)
-        voice = VoiceWakeService()
+        motion = MotionService(muteGuard: guardTimer)
+        voice = VoiceService()
+        nameMatcher = NameMatcher(reading: NameReading.romaji(app.callName.spoken))
 
         motion.onEvent = { [weak self] e in self?.dispatch(.motion(e)) }
         motion.onOrientation = { [weak self] o in self?.dispatch(.orient(o)) }
-        voice.onWake = { [weak self] in self?.dispatch(.voiceCall) }
-        voice.onStatusChange = { [weak self] s in self?.voiceStatus = s }
         app.onSettingsChanged = { [weak self] s in self?.apply(settings: s) }
+        voice.onHeard = { [weak self] text in self?.heard(text) }
+        voice.setHints(Self.hints(for: app.callName))
         apply(settings: app.settings)
+        // 前回閉じてから今までは「閉じていた」として、記録を再開する。
+        // スタート画面の間は記録しない（終えたときに始める）
+        if app.onboarded { openSleepLog() }
+    }
+
+    private func openSleepLog() {
+        let now = nowMs()
+        let state = alive
+        app.updateSleepLog(save: true) { $0.open(state: state, now: now) }
+        sleepLogSavedAt = now
     }
 
     /// アプリ起動時に一度だけ
     func start() {
         guard !started else { return }
         started = true
+        voice.setWanted(true)
+        // スタート画面の間は、揺らしたり時間が経ったりしても反応しない（名前の登録に集中してもらう）
+        if app.onboarded { startLiving() }
+    }
+
+    /// センサーと TICK を動かし始める（スタート画面を終えてから）
+    private func startLiving() {
         if motion.available {
             motion.start()
             sensorAvailable = true
         } else {
             // センサーの無い環境（シミュレータ等）では「机に置かれている」とみなし、
-            // 自然に眠る様子をデバッグ画面やタップで確認できるようにする
+            // 自然に眠る様子を確認できるようにする
             sensorAvailable = false
             dispatch(.motion(.placed))
         }
-        app.decayPet()
         restartTicking()
+    }
+
+    // MARK: 名前
+
+    /// スタート画面で呼び名を決めた
+    func register(callName: CallName) {
+        let first = !app.onboarded
+        app.completeOnboarding(callName: callName)
+        if first {
+            // スタート画面の間は止まっていたので、ここから過ごし始める（タイムラインの記録もここから）
+            let now = nowMs()
+            alive.lastActivityAt = now
+            alive.lastTickAt = now
+            openSleepLog()
+            if started, isActive { startLiving() }
+        }
+        nameMatcher = NameMatcher(reading: NameReading.romaji(callName.spoken))
+        voice.setHints(Self.hints(for: callName))
+    }
+
+    /// 聞き取りのヒントには読み方だけを渡す。表示の名前（漢字など）を渡すと、その表記で文字にされやすくなり、
+    /// 読みに直したときに外れることがある（「ここあ」と呼んで「心愛」と書かれると「しない」になる）
+    private static func hints(for name: CallName) -> [String] {
+        [name.spoken]
+    }
+
+    /// 聞こえた言葉に呼び名が含まれていれば、名前で呼ばれたことにする
+    private func heard(_ text: String) {
+        // スタート画面では、聞こえた言葉は名前の登録に使う
+        guard app.onboarded else { return }
+        let now = nowMs()
+        guard now - lastCallAt >= Self.callCooldownMs else { return }
+        guard nameMatcher.matches(NameReading.romaji(text)) else { return }
+        // 同じ呼びかけの続き（確定前 → 確定）では、もう反応しない
+        voice.markHandled()
+        lastCallAt = now
+        dispatch(.calledByName, now: now)
     }
 
     // MARK: dispatch
 
     func dispatch(_ event: AliveEvent, now: Ms = nowMs()) {
-        let wasAsleep = alive.isAsleep
-        let r = AliveMachine.reduce(alive, event, now: now, timings: currentTimings())
+        let prev = alive
+        let r = AliveMachine.reduce(alive, event, now: now, timings: AliveConfig.timings)
         for fx in r.effects { run(fx) }
         if r.state != alive { alive = r.state }
-        if wasAsleep != alive.isAsleep {
+        sleepSound.update(alive)
+        recordSleep(prev: prev, event: event, now: now)
+        if prev.isAsleep != alive.isAsleep {
             sleepChanged()
         }
     }
 
-    private func currentTimings() -> AliveTimings {
-        let s = app.settings
-        #if DEBUG
-        let scale = s.debugTimeScale
-        #else
-        let scale = 1.0
-        #endif
-        return AliveMachine.scaleTimings(AliveConfig.timings, drowsyIntervalMin: s.drowsyIntervalMin, timeScale: scale)
+    /// 今日の睡眠画面のための記録。過ごし方が変わったときと、1分ごとに保存する
+    private func recordSleep(prev: AliveState, event: AliveEvent, now: Ms) {
+        guard app.onboarded else { return }
+        let next = alive
+        // 過ごし方が変わったか、起こされたときだけ記録を書き換える（毎回書き換えると画面が無駄に描き直される）
+        var changed = app.sleepLog.current != SleepLog.activity(of: next)
+        if prev.isAsleep, !next.isAsleep, SleepLog.wakeCause(of: event) != nil { changed = true }
+        let due = now - sleepLogSavedAt >= Self.sleepLogSaveIntervalMs
+        guard changed || due else { return }
+        app.updateSleepLog(save: true) { log in
+            log.record(prev: prev, event: event, next: next, now: now)
+            log.see(now: now)
+        }
+        sleepLogSavedAt = now
+    }
+
+    /// 状態は変えずに、感情の振動・音だけを出す（スタート画面の、見た目だけの AL!VE 用）
+    func express(_ emotion: Emotion) {
+        for fx in AliveMachine.expressionEffects(emotion) { run(fx) }
     }
 
     private func run(_ fx: AliveEffect) {
@@ -98,14 +171,6 @@ final class AliveEngine {
             haptics.play(p)
         case .sound(let n):
             audio.play(n)
-        case .sleepStart(let at):
-            if sleepOpenAt == nil { sleepOpenAt = at }
-        case .sleepEnd(let at):
-            if let open = sleepOpenAt { app.logSleep(from: open, to: at) }
-            sleepOpenAt = nil
-        case .wokenUp(let at):
-            app.logWakeUp(at: at)
-            app.noteSessionWakeUp()
         }
     }
 
@@ -115,13 +180,6 @@ final class AliveEngine {
         // 眠っている間はサンプリングと TICK を落として省電力
         motion.setAsleep(alive.isAsleep)
         restartTicking()
-        updateVoiceListening()
-    }
-
-    /// 声の待ち受けは「眠っている」「前面」「設定 ON」のときだけ
-    private func updateVoiceListening() {
-        let want = app.settings.voiceWakeEnabled && alive.isAsleep && isActive
-        voice.setWanted(want)
     }
 
     private func restartTicking() {
@@ -132,12 +190,6 @@ final class AliveEngine {
                 try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
                 guard let self, !Task.isCancelled else { return }
                 self.dispatch(.tick)
-                // 満腹度の自然減少（1分ごと）
-                let now = nowMs()
-                if now - self.lastDecayCheck >= 60_000 {
-                    self.lastDecayCheck = now
-                    self.app.decayPet()
-                }
             }
         }
     }
@@ -146,17 +198,8 @@ final class AliveEngine {
 
     private func apply(settings s: Settings) {
         audio.enabled = s.soundEnabled
-        audio.volume = Float(s.volume)
+        sleepSound.enabled = s.soundEnabled
         haptics.enabled = s.hapticsEnabled
-        motion.setSensitivity(s.sensitivity.factor)
-        updateVoiceListening()
-    }
-
-    /// 設定画面で「声で起こす」を ON にしたとき
-    func enableVoiceWake() async -> Bool {
-        let ok = await VoiceWakeService.requestAuthorization()
-        app.updateSettings { $0.voiceWakeEnabled = ok }
-        return ok
     }
 
     // MARK: フォアグラウンド / バックグラウンド
@@ -169,11 +212,12 @@ final class AliveEngine {
             // バックグラウンド中に検知できなかった動きは無かったことにする
             motion.reset()
             muteGuard.reset()
-            motion.start()
             dispatch(.appForeground)
-            app.decayPet()
-            restartTicking()
-            updateVoiceListening()
+            if app.onboarded {
+                motion.start()
+                restartTicking()
+            }
+            voice.setWanted(true)
         case .background, .inactive:
             guard isActive else { return }
             isActive = false
@@ -181,7 +225,7 @@ final class AliveEngine {
             dispatch(.appBackground)
             motion.stop()
             tickTask?.cancel()
-            updateVoiceListening()
+            voice.setWanted(false)
         @unknown default:
             break
         }

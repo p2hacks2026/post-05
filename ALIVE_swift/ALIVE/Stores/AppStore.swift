@@ -2,16 +2,16 @@ import Foundation
 import Observation
 import AliveCore
 
-/// 端末内に永続化する状態（記録・育成・タスク・設定）。
-/// ロジックは AliveCore の純粋関数に任せ、ここでは組み立てと保存だけを行う。
+/// 端末内に永続化する状態（設定、呼び名、今日の睡眠画面のための記録）。
 struct PersistedState: Codable {
     var settings = Settings()
-    var pet = PetState(now: nowMs())
-    var energy = EnergyState()
-    var tasks: [TaskItem] = []
-    var sessions: [SessionRecord] = []
-    var activeSession: ActiveSession?
-    var dailyAlive: [String: DailyAliveRecord] = [:]
+    var sleepLog = SleepLog()
+    /// AL!VE の呼び名。スタート画面で登録する（登録しなければ「AL!VE」）
+    var callName = CallName.standard
+    /// スタート画面を終えたか
+    var onboarded = false
+    /// ユーザ固有の見た目（表情パーツの種類）。最初の起動時にランダムに選ぶ。nil ならまだ選んでいない
+    var look: FaceLook?
 
     init() {}
 
@@ -20,12 +20,11 @@ struct PersistedState: Codable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let d = PersistedState()
         settings = c.value(.settings, default: d.settings)
-        pet = c.value(.pet, default: d.pet)
-        energy = c.value(.energy, default: d.energy)
-        tasks = c.value(.tasks, default: d.tasks)
-        sessions = c.value(.sessions, default: d.sessions)
-        activeSession = c.value(.activeSession, default: d.activeSession)
-        dailyAlive = c.value(.dailyAlive, default: d.dailyAlive)
+        sleepLog = c.value(.sleepLog, default: d.sleepLog)
+        callName = c.value(.callName, default: d.callName)
+        onboarded = c.value(.onboarded, default: d.onboarded)
+        // 壊れていたら nil にして、選び直す
+        look = c.value(.look, default: d.look)
     }
 }
 
@@ -44,17 +43,29 @@ final class AppStore {
             ?? FileManager.default.temporaryDirectory
         fileURL = dir.appendingPathComponent(fileName)
         data = Self.load(from: fileURL)
+        if data.look == nil {
+            // 最初の起動（この機能より前から使っている場合は、次の起動）で一度だけ選び、以後は変えない
+            data.look = FaceLook.random()
+            save()
+        }
     }
 
     // MARK: 読み出し用
 
     var settings: Settings { data.settings }
-    var pet: PetState { data.pet }
-    var energy: EnergyState { data.energy }
-    var tasks: [TaskItem] { data.tasks }
-    var sessions: [SessionRecord] { data.sessions }
-    var activeSession: ActiveSession? { data.activeSession }
-    var dailyAlive: [String: DailyAliveRecord] { data.dailyAlive }
+    var sleepLog: SleepLog { data.sleepLog }
+    var callName: CallName { data.callName }
+    var onboarded: Bool { data.onboarded }
+    var look: FaceLook { data.look ?? .classic }
+
+    // MARK: スタート画面
+
+    /// 呼び名を決めて、スタート画面を終える
+    func completeOnboarding(callName: CallName) {
+        data.callName = callName
+        data.onboarded = true
+        save()
+    }
 
     // MARK: 設定
 
@@ -64,144 +75,12 @@ final class AppStore {
         onSettingsChanged?(data.settings)
     }
 
-    // MARK: タスク
+    // MARK: 睡眠の記録
 
-    @discardableResult
-    func addTask(_ title: String) -> Bool {
-        guard data.tasks.count < Limits.maxTasks,
-              let task = Tasks.create(id: IDs.make("task"), title: title, now: nowMs()) else { return false }
-        data.tasks.insert(task, at: 0)
-        save()
-        return true
-    }
-
-    func editTask(id: String, title: String) {
-        let t = Tasks.sanitizeTitle(title)
-        guard !t.isEmpty, let i = data.tasks.firstIndex(where: { $0.id == id }) else { return }
-        data.tasks[i].title = t
-        save()
-    }
-
-    func deleteTask(id: String) {
-        data.tasks.removeAll { $0.id == id }
-        save()
-    }
-
-    /// 完了・取り消しを切り替え、付与された報酬を返す
-    func toggleTask(id: String) -> (granted: [RewardEntry], nowDone: Bool) {
-        let now = nowMs()
-        guard let i = data.tasks.firstIndex(where: { $0.id == id }) else { return ([], false) }
-        let (task, first) = Tasks.toggle(data.tasks[i], now: now)
-        var tasks = data.tasks
-        tasks[i] = task
-        var entries: [RewardEntry] = []
-        if first && Rewards.taskRewardsOn(data.energy, key: DayKey.of(now)) < RewardRules.standard.maxTaskRewardsPerDay {
-            entries.append(Rewards.taskFirstComplete(task, now: now))
-        }
-        if task.done, let daily = Rewards.dailyAllTasks(tasks, now: now) {
-            entries.append(daily)
-        }
-        let r = Rewards.grant(data.energy, entries)
-        data.tasks = tasks
-        data.energy = r.energy
-        save()
-        return (r.granted, task.done)
-    }
-
-    // MARK: 集中セッション
-
-    @discardableResult
-    func startFocus(kind: SessionKind, plannedMs: Ms, taskId: String?) -> ActiveSession {
-        let s = ActiveSession.start(id: IDs.make("session"), kind: kind, plannedMs: plannedMs, now: nowMs(), taskId: taskId)
-        data.activeSession = s
-        save()
-        return s
-    }
-
-    func pauseFocus() {
-        guard let a = data.activeSession else { return }
-        data.activeSession = a.paused(nowMs())
-        save()
-    }
-
-    func resumeFocus() {
-        guard let a = data.activeSession else { return }
-        data.activeSession = a.resumed(nowMs())
-        save()
-    }
-
-    func finishFocus() -> (record: SessionRecord, granted: [RewardEntry])? {
-        guard let a = data.activeSession else { return nil }
-        let record = a.finish(nowMs())
-        let r = Rewards.grant(data.energy, Rewards.forSession(record))
-        // 同じIDの記録が既にあれば置き換え（二重保存の防止）
-        var sessions = data.sessions.filter { $0.id != record.id }
-        sessions.append(record)
-        data.sessions = Array(sessions.suffix(Limits.maxSessions))
-        data.activeSession = nil
-        data.energy = r.energy
-        save()
-        return (record, r.granted)
-    }
-
-    func noteSessionWakeUp() {
-        guard data.activeSession != nil else { return }
-        data.activeSession?.wakeUps += 1
-        save()
-    }
-
-    // MARK: 「!」と育成
-
-    func grant(_ entries: [RewardEntry]) -> [RewardEntry] {
-        let r = Rewards.grant(data.energy, entries)
-        if !r.granted.isEmpty {
-            data.energy = r.energy
-            save()
-        }
-        return r.granted
-    }
-
-    func feed() -> Bool {
-        switch Feeding.feed(data.pet, data.energy, now: nowMs()) {
-        case .success(let r):
-            data.pet = r.pet
-            data.energy = r.energy
-            save()
-            return true
-        case .failure:
-            return false
-        }
-    }
-
-    func touchPet() {
-        data.pet = Feeding.pet(data.pet)
-        save()
-    }
-
-    func decayPet() {
-        let next = Feeding.applyDecay(data.pet, now: nowMs())
-        if next != data.pet {
-            data.pet = next
-            save()
-        }
-    }
-
-    // MARK: 記録
-
-    func logSleep(from start: Ms, to end: Ms) {
-        data.dailyAlive = Stats.addSleep(data.dailyAlive, from: start, to: end)
-        save()
-    }
-
-    func logWakeUp(at: Ms) {
-        data.dailyAlive = Stats.addWakeUp(data.dailyAlive, at: at)
-        save()
-    }
-
-    func resetAll() {
-        data = PersistedState()
-        save()
-        onSettingsChanged?(data.settings)
+    /// 記録を変える。save が false なら保存はせず、次に保存するときにまとめて書く
+    func updateSleepLog(save shouldSave: Bool, _ change: (inout SleepLog) -> Void) {
+        change(&data.sleepLog)
+        if shouldSave { save() }
     }
 
     // MARK: 保存

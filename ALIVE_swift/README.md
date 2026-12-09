@@ -1,70 +1,90 @@
 # AL!VE（Swift 版）— スマートフォンに、生命を。
 
-Expo 版（`../AL!VE/ALIVE`）を、Swift / SwiftUI のネイティブ iOS アプリとして作り直したものです。
-コンセプト・体験・仕様は Expo 版の README を正とし、ここでは Swift 版の構成と開発の進め方をまとめます。
+「集中に寄り添うペットアプリ」AL!VE の iOS アプリです（Swift / SwiftUI）。
+AL!VE がスマホの中で眠ることで、ユーザがスマホを触らずにタスクへ集中できるよう促します。
 
-> **状態：プロトタイプの移植直後です。**
-> ロジック層（AliveCore）は Linux 上の Swift 6.0.3 でビルドし、**54件のテストがすべて成功**することを確認しました。
-> iOS アプリ層（SwiftUI・Core Motion など）は **まだ一度も Xcode でビルドしていません**。最初に Mac でビルドを通すところから始めてください。
+- 仕様の正はチームの仕様書（`AL!VE_仕様書`）です。このファイルには、アプリの構成と開発の進め方をまとめます。
+- 必要なもの：Xcode 26 以降、iOS 26 以降の iPhone（名前の聞き取りに SpeechAnalyzer を使うため）。
+
+---
+
+## できること
+
+| 機能 | 内容 |
+|---|---|
+| スタート画面 | 名前と読み方を登録し、眠っている AL!VE を名前で呼んで起こすと始まる（呼ばずに始めることもできる） |
+| 基本画面 | 画面いっぱいの AL!VE の顔。起きている → 眠そう → 浅い眠り → 深い眠り と移り、寝起き・喜び・怒りなどの感情がある |
+| 触る | タップ、連続タップ、なでる、目・口を触る |
+| 動かす | 持ち上げる、揺らす（弱く・強く）、傾ける、回す。顔は仮想的な身体として重力や揺れについてくる |
+| 名前を呼ぶ | 前面にある間はマイクを開き、名前を聞き分ける。浅い眠りなら起き、深い眠りは2回呼ぶと起きる |
+| 寝息・いびき・寝返り | 浅い眠りは寝息、深い眠りはいびきとよだれ。音と顔の呼吸を同じ周期で動かす |
+| 表情パーツ | 最初の起動時に、目10種類・口5種類・眉と鼻（ある／なし）からランダムに顔が決まる |
+| 今日の睡眠画面 | 下からスワイプで開く。過去12時間を、起きている・寝ている・閉じているの3色のドーナツで見せ、起こした時刻にアイコンを付ける |
+| 設定画面 | 上からスワイプで開く。鳴き声・寝息・いびきと、振動の ON / OFF |
+
+聞き取りはすべて端末の中で行い、音声や記録を外部に送りません。
 
 ---
 
 ## 構成
 
 ```
-AL!VE_swift/
+ALIVE_swift/
   project.yml                 XcodeGen の設定（.xcodeproj はここから生成する）
   Packages/AliveCore/         ロジック層（Foundation のみ。Mac / Linux で単体テストできる）
     Sources/AliveCore/
-      Models.swift            状態・イベント・記録などの型
-      Config.swift            しきい値・時間・報酬・物理のパラメータ（調整はここ）
-      AliveMachine.swift      感情 × 睡眠 × 集中 の状態遷移（reducer）
+      Models.swift            状態・イベント・効果などの型
+      Config.swift            しきい値・時間・物理のパラメータ（調整はここ）
+      AliveMachine.swift      感情 × 睡眠 の状態遷移（reducer）
       Face.swift              状態 → 表情・記号・色の意味
+      FaceLook.swift          表情パーツの種類（目・眉・鼻・口）とランダムな組み合わせ
       MotionClassifier.swift  センサー値 → 持ち上げ・揺れ・設置などの推定
       Orientation.swift       端末の向き → AL!VE が起き直る向き
       SpringBody.swift        仮想的な身体（バネ・ダンパー・ひねり・目を回す）
-      FocusSession.swift      集中セッションの時間計算
-      Rewards.swift           「!」の報酬計算と重複防止
-      Feeding.swift           餌やり・満腹度・タスク
-      Stats.swift             日別・週別の記録
-      WakeWords.swift         声で起こすときの呼びかけ語の判定
-      TimeUtil.swift          日付キー・時間表示
+      SleepLog.swift          過ごし方（起きている・寝ている・閉じている）と起こされた時刻の記録
+      SleepDonut.swift        今日の睡眠画面のドーナツの並べ方（閉じた時間を縮める計算）
+      CallName.swift          呼び名と、聞こえた言葉に名前が含まれるかの判定（読み＝ローマ字で比べる）
     Tests/AliveCoreTests/     単体テスト（XCTest）
   ALIVE/                      iOS アプリ層
-    App/ALIVEApp.swift        エントリポイント・画面遷移（Router）
-    App/Theme.swift           色・寸法
-    Stores/AppStore.swift     永続化する状態（JSON ファイル）
-    Stores/AliveEngine.swift  dispatch・TICK・副作用の実行・前面/背面の切り替え
+    App/ALIVEApp.swift        エントリポイント
+    App/Theme.swift           色
+    Stores/AppStore.swift     保存する設定・名前・顔の見た目・睡眠の記録（JSON ファイル）
+    Stores/AliveEngine.swift  dispatch・TICK・効果の実行・前面/背面の切り替え
     Services/                 端末機能
       MotionService.swift     Core Motion（判定と物理で CMMotionManager を共有）
-      HapticsService.swift    Core Haptics（強さ・鋭さ・持続を自由に設計）
+      HapticsService.swift    Core Haptics（強さ・鋭さ・持続を設計）
       AudioService.swift      鳴き声の再生・オーディオセッション
-      VoiceWakeService.swift  声で起こす（Speech・端末内認識のみ）
+      SleepSoundService.swift 寝息・いびきのくり返し再生（顔の呼吸と同じ周期）
+      VoiceService.swift      名前の聞き取り（SpeechAnalyzer。前面にある間はマイクを開き、声がした区間だけ文字にする）
+      NameReading.swift       日本語 → 読み（ローマ字）。漢字・かなの表記ゆれをそろえる
       SelfMotionGuard.swift   自分の振動・音での誤検知防止／自動ロック抑止
     Physics/BodyPhysics.swift CADisplayLink で毎フレーム身体を動かす
-    Views/Face/               顔・目・口・感情記号・飛んでいく「!」
-    Views/Screens/            ホーム・集中準備・睡眠・タスク・記録・設定・デバッグ
-    Resources/Sounds/         鳴き声 WAV（Expo 版で生成したものをコピー）
+    Views/Face/               顔（AliveFaceView）・目・口・眉と鼻・感情記号
+    Views/RootView.swift      画面遷移（スワイプで設定画面・今日の睡眠画面を重ねる。向きは顔に合わせる）
+    Views/Screens/            スタート画面・基本画面・設定画面・今日の睡眠画面・起こした時刻のアイコン
+    Resources/Sounds/         鳴き声・寝息・いびきの WAV
+    Assets.xcassets/          アプリのアイコン
+    Info.plist                自動で作る Info.plist に足す項目（暗号化の申告）
 ```
 
-**状態遷移の流れ（Expo 版と同じ）：**
-センサー／タップ／声／デバッグ／集中画面 → `AliveEngine.dispatch(event)` → `AliveMachine.reduce`（純粋関数）→ `{ 新しい状態, effects[] }` → effects（振動・音・睡眠記録・起こされた回数）をサービスで実行。
+**状態遷移の流れ：**
+センサー／タップ／名前の呼びかけ → `AliveEngine.dispatch(event)` → `AliveMachine.reduce`（純粋関数）→ `{ 新しい状態, effects[] }` → effects（振動・音）をサービスで実行。
 
 ---
 
 ## 動かし方（Mac）
 
-必要なもの：Xcode 16 以降、iOS 17 以降の iPhone、[XcodeGen](https://github.com/yonaskolb/XcodeGen)
+[XcodeGen](https://github.com/yonaskolb/XcodeGen) を使います。
 
 ```bash
 brew install xcodegen
-cd AL!VE_swift
+cd ALIVE_swift
 xcodegen generate        # ALIVE.xcodeproj を生成
 open ALIVE.xcodeproj
 ```
 
 1. ターゲット ALIVE の「Signing & Capabilities」で自分の Team を選ぶ（`project.yml` には書かない）。
-2. 必要なら Bundle Identifier を自分用に変える（初期値 `com.example.alive`）。
+2. 自分の Team で端末に入れるときは、Bundle Identifier を自分用に変える（初期値は App Store 用の `com.oishiishumai.alive`。この変更はコミットしない）。
 3. iPhone をつないで Run。
 
 `.xcodeproj` は Git に入れません。ファイルを追加・移動したら `xcodegen generate` をやり直してください。
@@ -77,29 +97,12 @@ swift test
 ```
 
 Mac がないメンバーも、Swift を入れればロジックの変更とテストができます。
+develop・main への PR では、GitHub Actions（`.github/workflows/ci.yml`）がテストとシミュレータ向けのビルドを行います。
 
----
+### App Store に出す
 
-## Expo 版からの主な変更
-
-| 項目 | Expo 版 | Swift 版 |
-|---|---|---|
-| 振動 | expo-haptics の決まった効果を並べる | Core Haptics で強さ・鋭さ・持続を設計（安心は「ふわっ」、怒りは低いうなり付き） |
-| センサー | expo-sensors と Reanimated のセンサーを別々に購読 | CMMotionManager を1つだけ持ち、判定と物理で共有 |
-| 物理 | Reanimated の worklet（UI スレッド） | CADisplayLink ＋ AliveCore の SpringBody |
-| 保存 | zustand + AsyncStorage | Codable の JSON ファイル（欠けた項目は初期値で補う） |
-| 声で起こす | なし | **追加**（下記） |
-| タスク型の名前 | `Task` | `TaskItem`（Swift の並行処理の `Task` と衝突するため） |
-| 集中しない状態 | `focus: 'none'` | `FocusMode.off`（Optional の `.none` と紛らわしいため） |
-
-### 声で起こす（チームで決めた方針）
-
-- 設定で **ON にした人だけ**（初期値 OFF）。ON にしたときにマイクと音声認識の許可を求める。
-- マイクを開くのは **「AL!VE が眠っている」かつ「アプリが前面」** のときだけ。起きた瞬間に止める。
-- **端末内の音声認識だけ**を使う。端末が対応していなければ、声の機能は使わない（音声を外部に送らない）。録音は保存しない。
-- 全文は使わず、「起きて」「終わったよ」「アライブ」などの決まった言葉が含まれるかだけを見る（`WakeWords.swift`）。
-- 声で起こされると、怒らずに喜ぶ。「起こした回数」にも数えない。持ち上げて起こしたときとの対比が見せどころ。
-- 眠っていてマイクが開いている間は、ホームに耳のアイコンを出す（聞いていることを隠さない）。
+- 出すたびに `project.yml` の `MARKETING_VERSION`（見える番号）か `CURRENT_PROJECT_VERSION`（ビルド番号）を上げる。
+- Xcode で Team を選び、Product > Archive → Distribute App で App Store Connect にアップロードする。
 
 ---
 
@@ -107,10 +110,10 @@ Mac がないメンバーも、Swift を入れればロジックの変更とテ�
 
 | 担当 | 主なファイル |
 |---|---|
-| A：コア・データ（リード） | `AliveMachine.swift` `Models.swift` `Config.swift` `Rewards.swift` `Feeding.swift` `Stats.swift` `AppStore.swift` `AliveEngine.swift` `TasksView` `RecordsView` `SettingsView` |
+| A：コア・データ（リード） | `AliveMachine.swift` `Models.swift` `Config.swift` `AppStore.swift` `AliveEngine.swift` `SettingsView` |
 | B：センサー・物理 | `MotionClassifier.swift` `Orientation.swift` `SpringBody.swift` `MotionService.swift` `BodyPhysics.swift` `SelfMotionGuard.swift` |
-| C：表現（顔・振動・音） | `Face.swift` `Views/Face/*` `HapticsService.swift` `AudioService.swift` `Theme.swift` `Resources/Sounds` |
-| D：音声・集中セッション | `WakeWords.swift` `VoiceWakeService.swift` `FocusSession.swift` `FocusSetupView` `SessionView` `HomeView` |
+| C：表現（顔・振動・音） | `Face.swift` `FaceLook.swift` `Views/Face/*` `HapticsService.swift` `AudioService.swift` `SleepSoundService.swift` `Theme.swift` `Resources/Sounds` |
+| D：画面 | `HomeView` `RootView` `SleepTodayView` `OnboardingView` `WakeIcon` |
 
 担当どうしの約束は `AliveEvent`（入力）と `AliveEffect`（出力）の2つの型です。変えるときは全員に知らせてください。
 
@@ -118,20 +121,25 @@ Mac がないメンバーも、Swift を入れればロジックの変更とテ�
 
 ## 未確認・やること
 
-### 最初にやること
-- [ ] Mac で `xcodegen generate` → ビルドを通す（アプリ層は未ビルドなので、コンパイルエラーが出る可能性があります）
-- [ ] iPhone 実機で、机に置く → 眠る → 持ち上げる → 驚く・怒る → 置く → 安心、の流れを確認する
-
-### 実機での確認が必要な項目（Expo 版から引き継ぎ）
+### 実機での確認が必要な項目
 - 持ち上げ・揺れ・設置のしきい値（`Config.swift` の `MotionConfig`）が実際の扱い方に合っているか
-- Core Haptics の振動パターンの感じ方と、自分の振動による誤検知が起きないか
-- 物理演算の向き：Core Motion の座標を画面座標に直す符号（`BodyPhysics.step`）が正しいか。傾けた方向と逆に顔が動くなら、`gx` `gy` `lx` `ly` の符号を見直す
-- 声で起こす：誤反応の頻度、認識が途切れたときの再開、電池の減り方
-- 60fps で動くか（物理の値が毎フレーム更新されるので、重ければ顔の描画を Canvas にまとめる）
+- 振動パターンの感じ方と、自分の振動・音による誤検知が起きないか
+- 物理演算の向き：傾けた方向と逆に顔が動くなら、`BodyPhysics.step` の `gx` `gy` `lx` `ly` の符号を見直す
+- 60fps で動くか（重ければ顔の描画を Canvas にまとめる）
+- 名前の聞き取りやすさと、聞き違いの許し具合（`NameMatcher.allowedErrors`）。関係ない言葉や、AL!VE 自身の鳴き声・寝息・いびきで起きてしまわないか
+- SpeechAnalyzer が、マイクの許可のほかに音声認識の許可も求めるか
+- マイクを開いたままでの電池の減り方（Xcode の Energy ゲージ）
+- 回した画面（横向き・逆さ）の上で、設定画面のトグルが押せるか
 
-### 今後の候補
-- iOS 26 以降の端末では、音声認識を SpeechAnalyzer / SpeechTranscriber に置き換える（連続認識の再開処理が不要になる）
-- Live Activities / Dynamic Island で、ロック画面に眠る AL!VE と残り時間を出す
-- Core Haptics で眠っている間の「鼓動」を表現する
-- アプリアイコン（Assets カタログ）の追加
-- 機嫌・愛着度による反応の変化（値は保持しているが、反応にはまだ使っていない）
+### 仕様書にあって未実装のもの
+- 起動直後の状態（インタラクション52・53、状態遷移図の「0. 起動直後」）。作るかどうかをチームで確認中
+- テスト項目（仕様書のシートがまだ空）
+- 添い寝機能（2台の AL!VE を並べて一緒に眠る）
+
+### 仕様書と違う形で作ったもの・仕様書にない演出（チームで確認）
+- 眉と鼻は「ある／ない」もランダム
+- 浅い眠りでも寝息を流す（状態遷移図の「睡眠中はいびき以外の音を出さない」と食い違う）
+- 寝ているときに回されて目を回すと起きる
+- 画面を開くと AL!VE が押されてずれ、画面を見つめる。画面は揺れながら出てくる
+- 深い眠りでは、口の端からよだれを垂らす（この口だけは口の種類によらず全員同じ）
+- 今日の睡眠画面は、閉じている時間を省いた表示から始まり、中心に寝た時間（12時間の表示では今の時刻）を出す
