@@ -25,6 +25,7 @@ AL!VE_swift/
       SpringBody.swift        仮想的な身体（バネ・ダンパー・ひねり・目を回す）
       SleepLog.swift          過ごし方（起きている・寝ている・閉じている）と起こされた時刻の記録
       SleepDonut.swift        今日の睡眠画面のドーナツの並べ方（閉じた時間を縮める計算）
+      CallName.swift          呼び名と、聞こえた言葉に名前が含まれるかの判定（読み＝ローマ字で比べる）
     Tests/AliveCoreTests/     単体テスト（XCTest）
   ALIVE/                      iOS アプリ層
     App/ALIVEApp.swift        エントリポイント
@@ -35,22 +36,24 @@ AL!VE_swift/
       MotionService.swift     Core Motion（判定と物理で CMMotionManager を共有）
       HapticsService.swift    Core Haptics（強さ・鋭さ・持続を自由に設計）
       AudioService.swift      鳴き声の再生・オーディオセッション
+      VoiceService.swift      名前の聞き取り（SpeechAnalyzer。前面にある間はマイクを開き、声がした区間だけ文字にする）
+      NameReading.swift       日本語 → 読み（ローマ字）。漢字・かなの表記ゆれをそろえる
       SelfMotionGuard.swift   自分の振動・音での誤検知防止／自動ロック抑止
     Physics/BodyPhysics.swift CADisplayLink で毎フレーム身体を動かす
     Views/Face/               顔・目・口・感情記号
     Views/RootView.swift      画面遷移（スワイプで設定画面・今日の睡眠画面を重ねる。設定画面は端末の上端の側から出る。向きは顔に合わせる）
-    Views/Screens/            基本画面（HomeView）・設定画面（SettingsView）・今日の睡眠画面（SleepTodayView。過去12時間のドーナツ）
+    Views/Screens/            スタート画面（OnboardingView。名前の登録）・基本画面（HomeView）・設定画面（SettingsView）・今日の睡眠画面（SleepTodayView。過去12時間のドーナツ）
     Resources/Sounds/         鳴き声 WAV（Expo 版で生成したものをコピー）
 ```
 
 **状態遷移の流れ：**
-センサー／タップ → `AliveEngine.dispatch(event)` → `AliveMachine.reduce`（純粋関数）→ `{ 新しい状態, effects[] }` → effects（振動・音）をサービスで実行。
+センサー／タップ／名前の呼びかけ → `AliveEngine.dispatch(event)` → `AliveMachine.reduce`（純粋関数）→ `{ 新しい状態, effects[] }` → effects（振動・音）をサービスで実行。
 
 ---
 
 ## 動かし方（Mac）
 
-必要なもの：Xcode 16 以降、iOS 17 以降の iPhone、[XcodeGen](https://github.com/yonaskolb/XcodeGen)
+必要なもの：Xcode 26 以降、iOS 26 以降の iPhone（名前の聞き取りに SpeechAnalyzer を使うため）、[XcodeGen](https://github.com/yonaskolb/XcodeGen)
 
 ```bash
 brew install xcodegen
@@ -93,7 +96,7 @@ Mac がないメンバーも、Swift を入れればロジックの変更とテ�
 | A：コア・データ（リード） | `AliveMachine.swift` `Models.swift` `Config.swift` `AppStore.swift` `AliveEngine.swift` `SettingsView` |
 | B：センサー・物理 | `MotionClassifier.swift` `Orientation.swift` `SpringBody.swift` `MotionService.swift` `BodyPhysics.swift` `SelfMotionGuard.swift` |
 | C：表現（顔・振動・音） | `Face.swift` `Views/Face/*` `HapticsService.swift` `AudioService.swift` `Theme.swift` `Resources/Sounds` |
-| D：画面 | `HomeView` `RootView` `SleepTodayView` |
+| D：画面 | `HomeView` `RootView` `SleepTodayView` `OnboardingView` |
 
 担当どうしの約束は `AliveEvent`（入力）と `AliveEffect`（出力）の2つの型です。変えるときは全員に知らせてください。
 
@@ -107,9 +110,14 @@ Mac がないメンバーも、Swift を入れればロジックの変更とテ�
 - 物理演算の向き：Core Motion の座標を画面座標に直す符号（`BodyPhysics.step`）が正しいか。傾けた方向と逆に顔が動くなら、`gx` `gy` `lx` `ly` の符号を見直す
 - 60fps で動くか（物理の値が毎フレーム更新されるので、重ければ顔の描画を Canvas にまとめる）
 
+### 実機での確認が必要な項目（名前の聞き取り）
+- SpeechAnalyzer がマイクの許可だけで動くか（音声認識の許可も求められるか）
+- 名前の聞き取りやすさと、聞き違いの許し具合（`NameMatcher.allowedErrors`）。関係ない言葉で起きてしまわないか
+- AL!VE 自身の鳴き声を名前と聞き違えないか
+- マイクを開いたままでの電池の減り方（Xcode の Energy ゲージ）
+
 ### 仕様書にあって未実装の機能
-- スタート画面（静かな場所の確認、名前の登録）
-- 「寝起き」状態と、仕様書のインタラクション一覧の反応（なでる、目・口を触る、連続タップ、名前を呼ぶ など）
+- 「寝起き」状態と、仕様書のインタラクション一覧の反応（なでる、目・口を触る、連続タップ など）。名前を呼んだときの反応は、寝起きの代わりに通常の状態にしている
+- 名前を呼んだときの「きょろきょろと声の主を探す」視線の動き
 - 寝息・いびき・寝返り
-- 今日の睡眠画面の「声で起こした」アイコン（声で起こす機能ができたら記録する）
 - 表情パーツのランダム割り当て

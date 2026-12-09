@@ -122,6 +122,8 @@ public enum AliveEvent: Equatable, Sendable {
     case appBackground
     case appForeground
     case orient(FaceOrientation)
+    /// 登録した名前で呼ばれた（音声認識。判定はアプリ側で NameMatcher を使う）
+    case calledByName
 }
 
 // MARK: - 設定

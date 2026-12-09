@@ -69,6 +69,9 @@ public enum AliveMachine {
                 fx.append(.sound(.joy))
             }
 
+        case .calledByName:
+            onCalledByName(&s, now, rand, &fx)
+
         case .appBackground:
             s.suspended = true
             s.pending = nil
@@ -209,6 +212,32 @@ public enum AliveMachine {
         case .deep:
             break
         }
+    }
+
+    /// 名前を呼ばれた（インタラクション 14・26・38・45）。
+    /// 寝ていれば、驚かず怒らずに起きる。起きていれば返事をして笑う。
+    /// 名前で呼ぶのはやさしい起こし方なので、持ち上げて起こされた後の不機嫌もここで収める。
+    /// 「寝起き」の状態（インタラクション 2）はまだ無いので、起きたら通常の状態にする。
+    static func onCalledByName(_ s: inout AliveState, _ now: Ms, _ rand: Rand, _ fx: inout [AliveEffect]) {
+        guard !s.suspended else { return }
+        s.lastActivityAt = now
+        // 置いたままなら、眠くなるまでをここから数え直す（すぐ眠り直さないように）
+        if s.stillSince != nil { s.stillSince = now }
+        s.pending = nil
+        s.needsComfort = false
+        s.spontaneousDrowsy = false
+
+        if s.isAsleep {
+            // 閉じた目がゆっくり開き、画面が明るくなる。驚かず、怒らない
+            leaveSleep(&s, to: .awake)
+            s.emotion = .neutral
+            s.emotionUntil = 0
+            return
+        }
+        // 眠気が覚めて返事をする／声の主を探して、返事の鳴き声と笑顔
+        s.sleep = .awake
+        setEmotion(&s, .joy, now, rand)
+        fx.append(contentsOf: expressionEffects(.joy))
     }
 
     static func disturbFromSleep(_ s: inout AliveState, _ motion: MotionEvent, _ now: Ms, _ rand: Rand, _ fx: inout [AliveEffect]) {

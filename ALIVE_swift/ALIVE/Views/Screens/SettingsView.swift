@@ -10,7 +10,7 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 0) {
             SectionTitle("音・振動")
             toggleRow("鳴き声・効果音", binding(\.soundEnabled))
-            note("iPhoneのサイレントモード中は鳴きません。")
+            note("名前を聞き取るためにマイクを使っている間は、iPhoneのサイレントモード中も鳴きます。")
             toggleRow("振動", binding(\.hapticsEnabled))
             Spacer(minLength: 0)
         }

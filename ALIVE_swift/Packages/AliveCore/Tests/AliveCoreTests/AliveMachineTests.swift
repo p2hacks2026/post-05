@@ -186,4 +186,59 @@ final class AliveMachineTests: XCTestCase {
         XCTAssertNotEqual(joy.tone, surprise.tone)
         XCTAssertNotEqual(joy.eyes, surprise.eyes)
     }
+
+    // MARK: 名前を呼ぶ
+
+    func testCallingNameWakesGentlyFromDeepSleep() {
+        let t0: Ms = 1_000_000
+        var s = sleepAt(t0)
+        s = play(s, ticks(from: t0 + 40_000, to: t0 + 40_000 + T.lightToDeepMs + 2000)).s
+        XCTAssertEqual(s.sleep, .deep)
+        let now = t0 + 40_000 + T.lightToDeepMs + 3000
+        let r = play(s, [Step(event: .calledByName, now: now)])
+        XCTAssertEqual(r.s.sleep, .awake)
+        // 驚かず、怒らない
+        XCTAssertEqual(r.s.emotion, .neutral)
+        XCTAssertNil(r.s.pending)
+        XCTAssertFalse(r.s.needsComfort)
+        XCTAssertEqual(r.s.grumpiness, s.grumpiness)
+        XCTAssertTrue(r.effects.isEmpty)
+        // 置いたままでも、すぐには眠り直さない
+        XCTAssertEqual(r.s.stillSince, now)
+        let later = play(r.s, ticks(from: now + 500, to: now + T.stillToDrowsyMs - 500)).s
+        XCTAssertEqual(later.sleep, .awake)
+    }
+
+    func testCallingNameWhenAwakeRepliesWithJoy() {
+        let t0: Ms = 1_000_000
+        let r = play(AliveState(now: t0), [Step(event: .calledByName, now: t0 + 100)])
+        XCTAssertEqual(r.s.emotion, .joy)
+        XCTAssertEqual(r.effects, [.haptic(.joy), .sound(.joy)])
+    }
+
+    func testCallingNameWakesFromDrowsy() {
+        let t0: Ms = 1_000_000
+        let drowsy = play(AliveState(now: t0), [Step(event: .motion(.placed), now: t0)] + ticks(from: t0, to: t0 + T.stillToDrowsyMs + 1000)).s
+        XCTAssertEqual(drowsy.sleep, .drowsy)
+        let r = play(drowsy, [Step(event: .calledByName, now: t0 + T.stillToDrowsyMs + 1500)])
+        XCTAssertEqual(r.s.sleep, .awake)
+        XCTAssertEqual(r.s.emotion, .joy)
+    }
+
+    func testCallingNameCalmsAfterRudeWake() {
+        let t0: Ms = 1_000_000
+        let rude = play(sleepAt(t0), [Step(event: .motion(.lift), now: t0 + 40_000)]).s
+        XCTAssertNotNil(rude.pending)
+        let r = play(rude, [Step(event: .calledByName, now: t0 + 40_300)])
+        XCTAssertNil(r.s.pending)
+        XCTAssertFalse(r.s.needsComfort)
+        XCTAssertEqual(r.s.emotion, .joy)
+    }
+
+    func testCallingNameIsIgnoredInBackground() {
+        let t0: Ms = 1_000_000
+        let r = play(AliveState(now: t0), [Step(event: .appBackground, now: t0), Step(event: .calledByName, now: t0 + 100)])
+        XCTAssertEqual(r.s.emotion, .neutral)
+        XCTAssertTrue(r.effects.isEmpty)
+    }
 }

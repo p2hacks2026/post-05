@@ -2,10 +2,14 @@ import Foundation
 import Observation
 import AliveCore
 
-/// 端末内に永続化する状態（設定と、今日の睡眠画面のための記録）。
+/// 端末内に永続化する状態（設定、呼び名、今日の睡眠画面のための記録）。
 struct PersistedState: Codable {
     var settings = Settings()
     var sleepLog = SleepLog()
+    /// AL!VE の呼び名。スタート画面で登録する（登録しなければ「AL!VE」）
+    var callName = CallName.standard
+    /// スタート画面を終えたか
+    var onboarded = false
 
     init() {}
 
@@ -15,6 +19,8 @@ struct PersistedState: Codable {
         let d = PersistedState()
         settings = c.value(.settings, default: d.settings)
         sleepLog = c.value(.sleepLog, default: d.sleepLog)
+        callName = c.value(.callName, default: d.callName)
+        onboarded = c.value(.onboarded, default: d.onboarded)
     }
 }
 
@@ -39,6 +45,17 @@ final class AppStore {
 
     var settings: Settings { data.settings }
     var sleepLog: SleepLog { data.sleepLog }
+    var callName: CallName { data.callName }
+    var onboarded: Bool { data.onboarded }
+
+    // MARK: スタート画面
+
+    /// 呼び名を決めて、スタート画面を終える
+    func completeOnboarding(callName: CallName) {
+        data.callName = callName
+        data.onboarded = true
+        save()
+    }
 
     // MARK: 設定
 

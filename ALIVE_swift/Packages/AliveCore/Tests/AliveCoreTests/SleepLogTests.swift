@@ -83,6 +83,17 @@ final class SleepLogTests: XCTestCase {
         XCTAssertEqual(log.wakes(from: t0, to: t0 + hour), [WakeMark(.lifted, at: t0 + 20 * min)])
     }
 
+    func testVoiceWakeIsMarked() {
+        var log = SleepLog()
+        let t0 = 100 * hour
+        log.open(state: state(.deep), now: t0)
+        XCTAssertTrue(log.record(prev: state(.deep), event: .calledByName, next: state(.awake), now: t0 + min))
+        // 起きているときに名前を呼んでも付けない
+        log.record(prev: state(.awake), event: .calledByName, next: state(.awake), now: t0 + 2 * min)
+
+        XCTAssertEqual(log.wakes(from: t0, to: t0 + hour), [WakeMark(.voice, at: t0 + min)])
+    }
+
     func testOldRecordsArePruned() {
         var log = SleepLog()
         let t0 = 100 * hour
