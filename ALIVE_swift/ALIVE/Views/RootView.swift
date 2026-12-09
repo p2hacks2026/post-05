@@ -253,7 +253,7 @@ struct RootView: View {
             panelView(SettingsView(), mark: Image(systemName: "gearshape.fill").font(.system(size: 20)),
                       at: sEdge, size: size, metrics: m, pad: pad, shown: settingsShown, hinting: hinting)
                 .accessibilityHidden(panel != .settings)
-            panelView(SleepTodayView(), mark: Image(systemName: "zzz").font(.system(size: 20, weight: .semibold)),
+            panelView(SleepTodayView(opened: panel == .sleepToday), mark: Image(systemName: "zzz").font(.system(size: 20, weight: .semibold)),
                       at: sEdge.opposite, size: size, metrics: m, pad: pad, shown: sleepShown, hinting: hinting)
                 .accessibilityHidden(panel != .sleepToday)
         }

@@ -7,13 +7,17 @@ import AliveCore
 ///   - 起きている（眠そうなときも含む）: オレンジ
 ///   - 寝ている: 水色
 ///   - アプリを閉じている・記録が始まる前: グレー
-/// スマホを持ち上げて起こしてしまった時刻には、輪の上にアイコンを付ける。
-/// 中心（2つの丸い矢印のマーク）をタップすると、グレーの部分が縮んで消え、
-/// 閉じている時間を省いた表示に切り替わる（もう一度で戻る）。
+/// 起こした時刻には、輪の上にアイコンを付ける（持ち上げて起こした・名前を呼んで起こした）。
+/// 開いたときは、閉じている時間（グレー）を省いた表示で、中心に「『名前』が寝た時間」を出す。
+/// 中心の丸いボタン（2つの丸い矢印のマーク）をタップすると、グレーの部分が広がって
+/// 12時間どおりの表示になる（寝た時間の代わりに今の時刻「23:15」が出て、文字盤の数字と目盛りも出る）。もう一度で戻る。
+/// 画面を閉じたら、次に開いたときのために省いた表示へ戻しておく。
 /// 色の意味は凡例で示す（縦長の画面ではドーナツの下、横長の画面ではドーナツの横）。
 struct SleepTodayView: View {
+    /// この画面が開いているか（RootView が渡す）
+    var opened = false
     @Environment(AppStore.self) private var app
-    @State private var collapsed = false
+    @State private var collapsed = true
 
     private static let window: Ms = 12 * 60 * 60 * 1000
 
@@ -26,6 +30,8 @@ struct SleepTodayView: View {
             let chart = SleepDonutChart(
                 segments: app.sleepLog.timeline(from: from, to: to),
                 wakes: app.sleepLog.wakes(from: from, to: to),
+                name: app.callName.display,
+                now: now,
                 startAngle: Self.clockAngle(now),
                 collapse: collapsed ? 1 : 0,
                 toggle: {
@@ -48,6 +54,9 @@ struct SleepTodayView: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onChange(of: opened) { _, isOpen in
+            if !isOpen { collapsed = true }
+        }
     }
 
     /// 時刻の、12時間の文字盤での角度（ラジアン。真上が 12時、時計回り）。
@@ -65,6 +74,10 @@ struct SleepTodayView: View {
 private struct SleepDonutChart: View, Animatable {
     let segments: [ActivitySegment]
     let wakes: [WakeMark]
+    /// AL!VE の名前（表示用）
+    let name: String
+    /// 今の時刻（12時間の表示の中心に出す）
+    let now: Date
     /// 輪の始まり（= 今の時刻の角度）
     let startAngle: Double
     var collapse: Double
@@ -78,9 +91,9 @@ private struct SleepDonutChart: View, Animatable {
     var body: some View {
         GeometryReader { geo in
             let side = min(geo.size.width, geo.size.height)
-            let line = side * 0.13
-            // 外側に文字盤の目盛りを描く余白を残す
-            let radius = (side - line) / 2 - side * 0.05
+            let line = side * 0.047
+            // 外側に文字盤の目盛り・数字を描く余白を残す（輪の上のアイコンが数字に重ならないように）
+            let radius = (side - line) / 2 - side * 0.09
             let center = CGPoint(x: geo.size.width / 2, y: geo.size.height / 2)
             let arcs = SleepDonut.arcs(segments, collapse: collapse)
 
@@ -92,25 +105,82 @@ private struct SleepDonutChart: View, Animatable {
                 // 起こされた時刻のアイコン
                 ForEach(Array(wakes.enumerated()), id: \.offset) { _, mark in
                     if let p = iconPoint(mark, center: center, radius: radius) {
-                        WakeIcon(cause: mark.cause, size: line * 0.8).position(p)
+                        WakeIcon(cause: mark.cause, size: side * 0.09).position(p)
                     }
                 }
 
-                // 中心：2つの丸い矢印のマーク。タップで表示を切り替える（切り替えるたびに半回転する）
+                // 中心：省いた表示では寝た時間、12時間の表示では今の時刻。その下に表示を切り替える丸いボタン。
+                // 輪の内側ならどこをタップしても切り替わる
                 Button(action: toggle) {
-                    Image(systemName: "arrow.triangle.2.circlepath")
-                        .font(.system(size: side * 0.11, weight: .semibold))
-                        .foregroundStyle(Palette.textDim)
-                        .rotationEffect(.degrees(collapse * 180))
-                        .frame(width: (radius - line / 2) * 2, height: (radius - line / 2) * 2)
-                        .contentShape(Circle())
+                    ZStack {
+                        sleptLabel(side: side)
+                            .opacity(collapse)
+                            .scaleEffect(0.9 + 0.1 * collapse)
+                            .offset(y: -side * 0.035)
+                        clockLabel(side: side)
+                            .opacity(1 - collapse)
+                            .scaleEffect(1 - 0.1 * collapse)
+                            .offset(y: -side * 0.035)
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                            .font(.system(size: side * 0.05, weight: .semibold))
+                            .foregroundStyle(Palette.textDim)
+                            .rotationEffect(.degrees(collapse * 180))
+                            .frame(width: side * 0.12, height: side * 0.12)
+                            .background(Circle().stroke(Palette.textFaint, lineWidth: 1.5))
+                            .offset(y: side * 0.15)
+                    }
+                    .frame(width: (radius - line / 2) * 2, height: (radius - line / 2) * 2)
+                    .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
                 .position(center)
                 .accessibilityLabel(accessibilitySummary)
-                .accessibilityHint(collapse > 0.5 ? "タップすると12時間の表示に戻す" : "タップすると閉じていた時間を除いた表示にする")
+                .accessibilityHint(collapse > 0.5 ? "タップすると12時間の表示にする" : "タップすると閉じていた時間を除いた表示に戻す")
             }
         }
+    }
+
+    /// 「『名前』が寝た時間」と、その合計（輪に出ている12時間のうち、寝ていた時間）。
+    /// 1行に収まらない長い名前は、「『名前』が」と「寝た時間」の2行に分ける
+    private func sleptLabel(side: CGFloat) -> some View {
+        VStack(spacing: side * 0.015) {
+            ViewThatFits(in: .horizontal) {
+                Text("「\(name)」が寝た時間").lineLimit(1)
+                VStack(spacing: 2) {
+                    Text("「\(name)」が").lineLimit(1).minimumScaleFactor(0.7)
+                    Text("寝た時間")
+                }
+            }
+            .font(.system(size: max(11, side * 0.043), weight: .medium))
+            .foregroundStyle(Palette.textDim)
+            .multilineTextAlignment(.center)
+
+            Text(Self.duration(total(.asleep)))
+                .font(.system(size: side * 0.093, weight: .bold, design: .rounded))
+                .foregroundStyle(Palette.sleepAsleep)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+        }
+        .frame(width: side * 0.6)
+    }
+
+    /// 今の時刻（24時間の書き方。12時間の文字盤では午前か午後か分からないため）
+    private func clockLabel(side: CGFloat) -> some View {
+        Text(now, format: .dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))
+            .font(.system(size: side * 0.11, weight: .bold, design: .rounded))
+            .monospacedDigit()
+            .foregroundStyle(Palette.text)
+            .environment(\.locale, Locale(identifier: "en_GB"))
+    }
+
+    private func total(_ a: SleepActivity) -> Ms {
+        segments.filter { $0.activity == a }.reduce(0) { $0 + $1.duration }
+    }
+
+    /// 「5時間48分」「35分」
+    static func duration(_ ms: Ms) -> String {
+        let m = Int(ms / 60_000)
+        return m >= 60 ? "\(m / 60)時間\(m % 60)分" : "\(m)分"
     }
 
     /// 輪・文字盤の目盛り・今の時刻の線を描く
@@ -129,17 +199,25 @@ private struct SleepDonutChart: View, Animatable {
             ctx.stroke(p, with: .color(Self.color(arc.activity)), style: StrokeStyle(lineWidth: line))
         }
 
-        // 文字盤の目盛り（時間どおりの表示のときだけ。省いた表示では時刻と角度が合わないので消していく）
+        // 文字盤の目盛り（時間どおりの表示のときだけ。省いた表示では時刻と角度が合わないので消していく）。
+        // 12・3・6・9 は数字、それ以外は点
         let tickOpacity = 1 - collapse
         if tickOpacity > 0.01 {
-            let r = radius + line / 2 + side * 0.03
+            let r = radius + line / 2 + side * 0.04
+            let font = Font.system(size: max(10, side * 0.045), weight: .semibold, design: .rounded)
             for h in 0..<12 {
                 let a = Double(h) / 12 * 2 * .pi - .pi / 2
-                let size: CGFloat = h % 3 == 0 ? 5 : 3
                 let x = center.x + r * CGFloat(cos(a))
                 let y = center.y + r * CGFloat(sin(a))
-                let dot = Path(ellipseIn: CGRect(x: x - size / 2, y: y - size / 2, width: size, height: size))
-                ctx.fill(dot, with: .color(Palette.textFaint.opacity(tickOpacity)))
+                if h % 3 == 0 {
+                    let label = Text(h == 0 ? "12" : "\(h)").font(font)
+                        .foregroundStyle(Palette.textDim.opacity(tickOpacity))
+                    ctx.draw(label, at: CGPoint(x: x, y: y), anchor: .center)
+                } else {
+                    let size: CGFloat = 3
+                    let dot = Path(ellipseIn: CGRect(x: x - size / 2, y: y - size / 2, width: size, height: size))
+                    ctx.fill(dot, with: .color(Palette.textFaint.opacity(tickOpacity)))
+                }
             }
         }
 
@@ -164,12 +242,8 @@ private struct SleepDonutChart: View, Animatable {
 
     /// 読み上げ用：過去12時間の合計
     private var accessibilitySummary: String {
-        func total(_ a: SleepActivity) -> String {
-            let ms = segments.filter { $0.activity == a }.reduce(0) { $0 + $1.duration }
-            let m = Int(ms / 60_000)
-            return m >= 60 ? "\(m / 60)時間\(m % 60)分" : "\(m)分"
-        }
-        return "過去12時間。起きていた時間 \(total(.awake))、寝ていた時間 \(total(.asleep))、閉じていた時間 \(total(.closed))。"
+        func text(_ a: SleepActivity) -> String { Self.duration(total(a)) }
+        return "過去12時間。\(name)が寝ていた時間 \(text(.asleep))、起きていた時間 \(text(.awake))、閉じていた時間 \(text(.closed))。"
             + (wakes.isEmpty ? "" : "持ち上げて起こした回数 \(wakes.filter { $0.cause == .lifted }.count)回。")
     }
 }
