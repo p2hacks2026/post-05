@@ -58,10 +58,12 @@ final class AudioService {
         }
     }
 
-    /// 名前を聞き取るとき（VoiceService）。鳴き声は受話口ではなくスピーカーから出す
+    /// 名前を聞き取るとき（VoiceService）。鳴き声は受話口ではなくスピーカーから出す。
+    /// 録音中は iOS がアプリの振動を止めるので、振動を許可しておく（しないと、マイクを開いている間ずっと振動しない）
     nonisolated static func useRecordSession() throws {
         let s = AVAudioSession.sharedInstance()
         try s.setCategory(.playAndRecord, mode: .default, options: [.mixWithOthers, .defaultToSpeaker])
+        try s.setAllowHapticsAndSystemSoundsDuringRecording(true)
         try s.setActive(true)
     }
 }
