@@ -23,11 +23,13 @@ AL!VE_swift/
       MotionClassifier.swift  センサー値 → 持ち上げ・揺れ・設置などの推定
       Orientation.swift       端末の向き → AL!VE が起き直る向き
       SpringBody.swift        仮想的な身体（バネ・ダンパー・ひねり・目を回す）
+      SleepLog.swift          過ごし方（起きている・寝ている・閉じている）と起こされた時刻の記録
+      SleepDonut.swift        今日の睡眠画面のドーナツの並べ方（閉じた時間を縮める計算）
     Tests/AliveCoreTests/     単体テスト（XCTest）
   ALIVE/                      iOS アプリ層
     App/ALIVEApp.swift        エントリポイント
     App/Theme.swift           色・寸法
-    Stores/AppStore.swift     永続化する設定（JSON ファイル）
+    Stores/AppStore.swift     永続化する設定と睡眠の記録（JSON ファイル）
     Stores/AliveEngine.swift  dispatch・TICK・副作用の実行・前面/背面の切り替え
     Services/                 端末機能
       MotionService.swift     Core Motion（判定と物理で CMMotionManager を共有）
@@ -37,7 +39,7 @@ AL!VE_swift/
     Physics/BodyPhysics.swift CADisplayLink で毎フレーム身体を動かす
     Views/Face/               顔・目・口・感情記号
     Views/RootView.swift      画面遷移（スワイプで設定画面・今日の睡眠画面を重ねる。設定画面は端末の上端の側から出る。向きは顔に合わせる）
-    Views/Screens/            基本画面（HomeView）・設定画面（SettingsView）・今日の睡眠画面（SleepTodayView。いまは仮）
+    Views/Screens/            基本画面（HomeView）・設定画面（SettingsView）・今日の睡眠画面（SleepTodayView。過去12時間のドーナツ）
     Resources/Sounds/         鳴き声 WAV（Expo 版で生成したものをコピー）
 ```
 
@@ -109,5 +111,5 @@ Mac がないメンバーも、Swift を入れればロジックの変更とテ�
 - スタート画面（静かな場所の確認、名前の登録）
 - 「寝起き」状態と、仕様書のインタラクション一覧の反応（なでる、目・口を触る、連続タップ、名前を呼ぶ など）
 - 寝息・いびき・寝返り
-- 今日の睡眠画面（12時間で一周する円グラフ）
+- 今日の睡眠画面の「声で起こした」アイコン（声で起こす機能ができたら記録する）
 - 表情パーツのランダム割り当て
