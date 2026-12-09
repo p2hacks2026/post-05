@@ -2,9 +2,10 @@ import Foundation
 import Observation
 import AliveCore
 
-/// 端末内に永続化する状態（設定）。
+/// 端末内に永続化する状態（設定と、今日の睡眠画面のための記録）。
 struct PersistedState: Codable {
     var settings = Settings()
+    var sleepLog = SleepLog()
 
     init() {}
 
@@ -13,6 +14,7 @@ struct PersistedState: Codable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let d = PersistedState()
         settings = c.value(.settings, default: d.settings)
+        sleepLog = c.value(.sleepLog, default: d.sleepLog)
     }
 }
 
@@ -36,6 +38,7 @@ final class AppStore {
     // MARK: 読み出し用
 
     var settings: Settings { data.settings }
+    var sleepLog: SleepLog { data.sleepLog }
 
     // MARK: 設定
 
@@ -43,6 +46,14 @@ final class AppStore {
         change(&data.settings)
         save()
         onSettingsChanged?(data.settings)
+    }
+
+    // MARK: 睡眠の記録
+
+    /// 記録を変える。save が false なら保存はせず、次に保存するときにまとめて書く
+    func updateSleepLog(save shouldSave: Bool, _ change: (inout SleepLog) -> Void) {
+        change(&data.sleepLog)
+        if shouldSave { save() }
     }
 
     // MARK: 保存

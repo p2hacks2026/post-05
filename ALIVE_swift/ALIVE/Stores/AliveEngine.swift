@@ -28,6 +28,9 @@ final class AliveEngine {
     @ObservationIgnored private var tickTask: Task<Void, Never>?
     @ObservationIgnored private var isActive = true
     @ObservationIgnored private var started = false
+    /// 睡眠の記録を最後に保存した時刻。強制終了に備えて、変化がなくても時々保存する
+    @ObservationIgnored private var sleepLogSavedAt: Ms = 0
+    private static let sleepLogSaveIntervalMs: Ms = 60 * 1000
 
     init(app: AppStore) {
         self.app = app
@@ -42,6 +45,11 @@ final class AliveEngine {
         motion.onOrientation = { [weak self] o in self?.dispatch(.orient(o)) }
         app.onSettingsChanged = { [weak self] s in self?.apply(settings: s) }
         apply(settings: app.settings)
+        // 前回閉じてから今までは「閉じていた」として、記録を再開する
+        let now = nowMs()
+        let state = alive
+        app.updateSleepLog(save: true) { $0.open(state: state, now: now) }
+        sleepLogSavedAt = now
     }
 
     /// アプリ起動時に一度だけ
@@ -63,13 +71,29 @@ final class AliveEngine {
     // MARK: dispatch
 
     func dispatch(_ event: AliveEvent, now: Ms = nowMs()) {
-        let wasAsleep = alive.isAsleep
+        let prev = alive
         let r = AliveMachine.reduce(alive, event, now: now, timings: AliveConfig.timings)
         for fx in r.effects { run(fx) }
         if r.state != alive { alive = r.state }
-        if wasAsleep != alive.isAsleep {
+        recordSleep(prev: prev, event: event, now: now)
+        if prev.isAsleep != alive.isAsleep {
             sleepChanged()
         }
+    }
+
+    /// 今日の睡眠画面のための記録。過ごし方が変わったときと、1分ごとに保存する
+    private func recordSleep(prev: AliveState, event: AliveEvent, now: Ms) {
+        let next = alive
+        // 過ごし方が変わったか、起こされたときだけ記録を書き換える（毎回書き換えると画面が無駄に描き直される）
+        var changed = app.sleepLog.current != SleepLog.activity(of: next)
+        if prev.isAsleep, !next.isAsleep, case .motion(.lift) = event { changed = true }
+        let due = now - sleepLogSavedAt >= Self.sleepLogSaveIntervalMs
+        guard changed || due else { return }
+        app.updateSleepLog(save: true) { log in
+            log.record(prev: prev, event: event, next: next, now: now)
+            log.see(now: now)
+        }
+        sleepLogSavedAt = now
     }
 
     private func run(_ fx: AliveEffect) {
