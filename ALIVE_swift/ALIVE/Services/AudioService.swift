@@ -45,9 +45,10 @@ final class AudioService {
     }
 
     // MARK: オーディオセッション
-    // 鳴き声は iPhone のサイレントスイッチを尊重する（.ambient）。
+    // マイクを使わない間は、iPhone のサイレントスイッチを尊重する（.ambient）。
+    // 名前を聞き取っている間はマイクを開くため .playAndRecord にする（このときはサイレントモードでも鳴る）。
 
-    static func useAmbientSession() {
+    nonisolated static func useAmbientSession() {
         let s = AVAudioSession.sharedInstance()
         do {
             try s.setCategory(.ambient, mode: .default, options: [.mixWithOthers])
@@ -55,5 +56,12 @@ final class AudioService {
         } catch {
             print("[audio] ambient session failed: \(error)")
         }
+    }
+
+    /// 名前を聞き取るとき（VoiceService）。鳴き声は受話口ではなくスピーカーから出す
+    nonisolated static func useRecordSession() throws {
+        let s = AVAudioSession.sharedInstance()
+        try s.setCategory(.playAndRecord, mode: .default, options: [.mixWithOthers, .defaultToSpeaker])
+        try s.setActive(true)
     }
 }

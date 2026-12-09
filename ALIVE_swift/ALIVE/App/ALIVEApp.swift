@@ -15,14 +15,25 @@ struct ALIVEApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView()
-                .environment(app)
-                .environment(engine)
-                .preferredColorScheme(.dark)
-                .onAppear { engine.start() }
-                .onChange(of: scenePhase) { _, phase in
-                    engine.handle(scenePhase: phase)
+            // はじめて起動したときはスタート画面で名前を登録してから、基本画面へ
+            Group {
+                if app.onboarded {
+                    RootView()
+                        .transition(.opacity)
+                } else {
+                    OnboardingView()
+                        .transition(.opacity)
                 }
+            }
+            .animation(.easeInOut(duration: 0.5), value: app.onboarded)
+            .statusBarHidden(true)
+            .environment(app)
+            .environment(engine)
+            .preferredColorScheme(.dark)
+            .onAppear { engine.start() }
+            .onChange(of: scenePhase) { _, phase in
+                engine.handle(scenePhase: phase)
+            }
         }
     }
 }
