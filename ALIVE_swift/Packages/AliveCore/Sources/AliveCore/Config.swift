@@ -82,8 +82,8 @@ public enum AliveConfig {
     public static let snoreQuietMs: Ms = 2500
     /// 寝ている間に寝返りを打つ間隔（±15% の揺らぎ）
     public static let rollOverMs: Ms = 45 * TimeUnit.sec
-    /// 名前を呼ばれて、声の主を探してから返事をするまで
-    public static let lookAroundMs: Ms = 900
+    /// 名前を呼ばれて、声の主を探してから返事をするまで（体ごと左・右・左と見回して、正面に戻る）
+    public static let lookAroundMs: Ms = 1300
 
     /// 起きている／眠っている間の TICK 間隔 (秒)
     public static let tickAwakeSec: Double = 0.4

@@ -33,6 +33,9 @@ struct RootView: View {
 
     /// 開いている画面。nil なら基本画面
     @State private var panel: Panel?
+    /// 画面が開いた回数（開くたびに、中身が揺れながら出てくる）
+    @State private var settingsSwing = 0
+    @State private var sleepSwing = 0
     /// 指の動き（顔の座標で、設定画面が開く向きの成分。設定画面が開く向き・睡眠画面が閉じる向きが正）
     @State private var dragS: CGFloat = 0
     /// 今のスワイプの情報（始めた位置・そのときの顔の向き・開閉の向きのスワイプか）
@@ -46,13 +49,11 @@ struct RootView: View {
     /// 表示している向き（顔と画面で共通）。engine の向きに、閉じている間だけ追いつく
     @State private var orientation: FaceOrientation = .portrait
     @State private var orientDeg: Double = 0
-    /// AL!VE の顔がある場所（画面座標）。ここから始めた指の動きは「なでる」なので、画面を開かない
-    @State private var faceRect: CGRect = .null
 
     private struct DragStart {
         var location: CGPoint
         var orientation: FaceOrientation
-        /// nil: まだ決めていない / true: 開閉の向きのスワイプ / false: それと直角、または顔をなでているので無視
+        /// nil: まだ決めていない / true: 開閉の向きのスワイプ / false: それと直角なので無視（顔の上なら、なでる）
         var onAxis: Bool?
     }
 
@@ -65,8 +66,10 @@ struct RootView: View {
     /// 同じく、設定画面・今日の睡眠画面を閉じて基本画面に戻ったとき
     private static let hintSecondsAfterClose: Double = 1.5
     /// 開閉の向きかどうかを決めるまでに動く距離 (pt)
-    private static let axisDecisionDistance: CGFloat = 12
+    static let axisDecisionDistance: CGFloat = 12
     private static let settle = Animation.spring(response: 0.38, dampingFraction: 0.9)
+    /// 画面が開くとき：少し行き過ぎてから戻る
+    private static let open = Animation.spring(response: 0.5, dampingFraction: 0.62)
 
     var body: some View {
         // 画面全体を基準に並べる（顔をちょうど真ん中に置き、回転の中心も画面の中心にするため）。
@@ -77,7 +80,6 @@ struct RootView: View {
             let screen = geo.size
             ZStack {
                 HomeView()
-                    .onPreferenceChange(FaceRectKey.self) { faceRect = $0 }
                     .environment(\.facePeek, facePeek(screen: screen, insets: insets))
                     .environment(\.faceOrientation, orientation)
                 panels(screen: screen, insets: insets)
@@ -251,10 +253,12 @@ struct RootView: View {
 
         return ZStack {
             panelView(SettingsView(), mark: Image(systemName: "gearshape.fill").font(.system(size: 20)),
-                      at: sEdge, size: size, metrics: m, pad: pad, shown: settingsShown, hinting: hinting)
+                      at: sEdge, size: size, metrics: m, pad: pad, shown: settingsShown, hinting: hinting,
+                      swing: settingsSwing)
                 .accessibilityHidden(panel != .settings)
             panelView(SleepTodayView(opened: panel == .sleepToday), mark: Image(systemName: "zzz").font(.system(size: 20, weight: .semibold)),
-                      at: sEdge.opposite, size: size, metrics: m, pad: pad, shown: sleepShown, hinting: hinting)
+                      at: sEdge.opposite, size: size, metrics: m, pad: pad, shown: sleepShown, hinting: hinting,
+                      swing: sleepSwing)
                 .accessibilityHidden(panel != .sleepToday)
         }
         .frame(width: size.width, height: size.height)
@@ -265,8 +269,10 @@ struct RootView: View {
     /// 辺 edge に沿って置く画面（下地は付けない）。
     /// 辺の側に矢印とマークを固定して置き、中身はそのすぐ内側から、マークの下をくぐって出てくる。
     /// - shown: 出ている割合 0...1。矢印は 0 で開く向き（内向き）、1 で閉じる向き（外向き）を指す
+    /// - swing: 変わるたびに、中身が辺を支点にぶら下がった看板のように揺れてから止まる（開いたとき）
     private func panelView(_ content: some View, mark: some View, at edge: Edge, size: CGSize,
-                           metrics m: PanelMetrics, pad: EdgeInsets, shown: CGFloat, hinting: Bool) -> some View {
+                           metrics m: PanelMetrics, pad: EdgeInsets, shown: CGFloat, hinting: Bool,
+                           swing: Int) -> some View {
         let horizontal = edge == .leading || edge == .trailing
         var sidePad = pad // 中身の左右（開く向きと直角の向き）の余白だけ使う
         if horizontal { sidePad.leading = 0; sidePad.trailing = 0 } else { sidePad.top = 0; sidePad.bottom = 0 }
@@ -292,6 +298,18 @@ struct RootView: View {
         let body = content
             .padding(sidePad)
             .frame(width: w, height: h)
+            .keyframeAnimator(initialValue: 0.0, trigger: swing) { view, angle in
+                view.rotationEffect(.degrees(angle), anchor: Self.anchor(edge))
+            } keyframes: { _ in
+                KeyframeTrack {
+                    CubicKeyframe(0, duration: 0.1)
+                    CubicKeyframe(3.5, duration: 0.18)
+                    CubicKeyframe(-2.6, duration: 0.22)
+                    CubicKeyframe(1.5, duration: 0.22)
+                    CubicKeyframe(-0.7, duration: 0.2)
+                    CubicKeyframe(0, duration: 0.2)
+                }
+            }
             .offset(x: inward.dx * slide, y: inward.dy * slide)
             .frame(width: w, height: h)
             .clipped()
@@ -299,6 +317,16 @@ struct RootView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: edge.alignment)
 
         return ZStack { marks; body }
+    }
+
+    /// 辺 edge の真ん中（揺れの支点）
+    private static func anchor(_ edge: Edge) -> UnitPoint {
+        switch edge {
+        case .top: return .top
+        case .bottom: return .bottom
+        case .leading: return .leading
+        case .trailing: return .trailing
+        }
     }
 
     /// 辺 edge の側から first → second の順に並べる
@@ -360,7 +388,7 @@ struct RootView: View {
     }
 
     /// 指の動きを、開閉の向きの成分（along）とそれと直角な成分（across）に分ける
-    private static func split(_ v: CGSize, _ o: FaceOrientation) -> (along: CGFloat, across: CGFloat) {
+    static func split(_ v: CGSize, _ o: FaceOrientation) -> (along: CGFloat, across: CGFloat) {
         let t = toFace(v, o)
         let d = settingsEdge(o).inward
         return (t.width * d.dx + t.height * d.dy, -t.width * d.dy + t.height * d.dx)
@@ -372,9 +400,8 @@ struct RootView: View {
             .onChanged { v in
                 // 新しいスワイプなら、始めたときの顔の向きを覚えておく（途中で向きが変わっても使い続ける）
                 if drag?.location != v.startLocation {
-                    // 画面を閉じている間、顔の上から始めた動きは「なでる」（画面は開かない）
-                    let onFace = panel == nil && faceRect.contains(v.startLocation)
-                    drag = DragStart(location: v.startLocation, orientation: orientation, onAxis: onFace ? false : nil)
+                    // 顔の上から始めても、開閉の向きなら画面を開く（直角の向きは、AliveFaceView がなでるとして数える）
+                    drag = DragStart(location: v.startLocation, orientation: orientation, onAxis: nil)
                 }
                 guard var d = drag else { return }
                 let m = Self.split(v.translation, d.orientation)
@@ -400,16 +427,23 @@ struct RootView: View {
                 let towardSettings = moved > p * Self.commitRatio || predicted > p * 0.6
                 let towardSleep = moved < -p * Self.commitRatio || predicted < -p * 0.6
 
-                withAnimation(Self.settle) {
-                    switch panel {
-                    case nil:
-                        if towardSettings { panel = .settings } else if towardSleep { panel = .sleepToday }
-                    case .settings:
-                        if towardSleep { panel = nil }
-                    case .sleepToday:
-                        if towardSettings { panel = nil }
-                    }
+                var next = panel
+                switch panel {
+                case nil:
+                    if towardSettings { next = .settings } else if towardSleep { next = .sleepToday }
+                case .settings:
+                    if towardSleep { next = nil }
+                case .sleepToday:
+                    if towardSettings { next = nil }
+                }
+                let opening = panel == nil && next != nil
+                withAnimation(opening ? Self.open : Self.settle) {
+                    panel = next
                     dragS = 0
+                }
+                // 開いたら、中身が出てくる辺を支点に揺れる
+                if opening {
+                    if next == .settings { settingsSwing += 1 } else { sleepSwing += 1 }
                 }
             }
     }
@@ -455,14 +489,6 @@ struct FacePeek: Equatable {
     var shift: CGFloat = 0
     /// amount が ±1 のときに、顔が収まるべき長さ（direction に沿った長さ, pt）
     var room: CGFloat = .infinity
-}
-
-/// 基本画面が、AL!VE の顔がある場所（画面座標）を RootView に知らせる
-struct FaceRectKey: PreferenceKey {
-    static let defaultValue: CGRect = .null
-    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
-        value = value.union(nextValue())
-    }
 }
 
 extension EnvironmentValues {
