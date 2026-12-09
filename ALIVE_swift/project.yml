@@ -2,7 +2,7 @@
 # （.xcodeproj は手で編集せず、この設定から作り直す。チームで衝突しにくくするため）
 name: ALIVE
 options:
-  bundleIdPrefix: com.example
+  bundleIdPrefix: com.oishiishumai
   deploymentTarget:
     # 名前の聞き取りに SpeechAnalyzer を使うため iOS 26 以降（ビルドには Xcode 26 以降が必要）
     iOS: "26.0"
@@ -22,15 +22,20 @@ targets:
       - package: AliveCore
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.example.alive
+        # App Store に出すときの ID（チームで決定）。各自の端末に入れるときは、ビルド時に自分の ID で上書きしてよい
+        PRODUCT_BUNDLE_IDENTIFIER: com.oishiishumai.alive
         PRODUCT_NAME: ALIVE
-        MARKETING_VERSION: "0.1.0"
+        # App Store に出すたびに、バージョン（見える番号）かビルド番号を上げる
+        MARKETING_VERSION: "1.0.0"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1"
         # 署名は各自の Xcode で Team を選ぶ（ここには書かない）
         CODE_SIGN_STYLE: Automatic
         GENERATE_INFOPLIST_FILE: YES
+        # 自動で作る Info.plist に足す項目（暗号化の申告）
+        INFOPLIST_FILE: ALIVE/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_KEY_CFBundleDisplayName: "AL!VE"
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIStatusBarStyle: UIStatusBarStyleLightContent
