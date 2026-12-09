@@ -77,7 +77,12 @@ public enum AliveMachine {
             s.lastActivityAt = now
             // バックグラウンド中の動きは分からないので、静止も揺れも仮定しない
             s.stillSince = nil
-            if s.isAsleep { s.sleepStartedAt = now }
+            if s.isAsleep {
+                s.sleepStartedAt = now
+                s.sleepRhythmEpoch = now
+                s.snoreQuietUntil = 0
+                s.deepAt = 0
+            }
 
         case .orient(let orientation):
             guard !s.suspended, orientation != s.orientTarget else { break }
@@ -120,9 +125,13 @@ public enum AliveMachine {
         s.cueSeq &+= 1
     }
 
-    static func fallAsleep(_ s: inout AliveState, _ now: Ms) {
+    static func fallAsleep(_ s: inout AliveState, _ now: Ms, _ rand: Rand) {
         s.sleep = .light
         s.sleepStartedAt = now
+        s.sleepRhythmEpoch = now
+        s.snoreQuietUntil = 0
+        s.deepAt = 0
+        s.nextRollAt = now + jitter(AliveConfig.rollOverMs, rand)
         s.emotion = .neutral
         s.emotionUntil = 0
         s.spontaneousDrowsy = false
@@ -133,6 +142,7 @@ public enum AliveMachine {
     static func wakeToGroggy(_ s: inout AliveState, _ now: Ms) {
         s.sleep = .groggy
         s.sleepStartedAt = nil
+        s.deepAt = 0
         s.wokeAt = now
         // 置かれたら安心する（インタラクション 11）
         s.needsComfort = true
@@ -221,20 +231,36 @@ public enum AliveMachine {
         case .drowsy:
             if s.cradleSleepAt != 0 && now >= s.cradleSleepAt && s.pending == nil {
                 // ゆりかごのように揺られて・なでられて・目を触られて眠る（インタラクション 29・32・33）
-                fallAsleep(&s, now)
+                fallAsleep(&s, now, rand)
             } else if canDoze && stillFor >= 0 && stillFor >= th.toLight {
-                fallAsleep(&s, now)
+                fallAsleep(&s, now, rand)
             } else if s.spontaneousDrowsy && canDoze && now - s.lastYawnAt >= jitter(90_000, rand) {
                 s.lastYawnAt = now
                 setEmotion(&s, .sleepy, now, rand)
                 fx.append(contentsOf: expressionEffects(.sleepy))
             }
         case .light:
-            if let started = s.sleepStartedAt, now - started >= t.lightToDeepMs {
-                s.sleep = .deep
+            if s.deepAt != 0 {
+                if now >= s.deepAt {
+                    // 呼吸がさらに遅くなり、いびきが始まる（インタラクション 42）
+                    s.sleep = .deep
+                    s.sleepRhythmEpoch = s.deepAt
+                    s.snoreQuietUntil = 0
+                    s.deepAt = 0
+                }
+            } else if let started = s.sleepStartedAt, now - started >= t.lightToDeepMs {
+                // 寝息の途中でいびきに変わらないよう、今の寝息の1回分が終わる切れ目で深い眠りに移る
+                let cycles = ((now - s.sleepRhythmEpoch) / AliveConfig.breathCycleMs).rounded(.up)
+                s.deepAt = s.sleepRhythmEpoch + Swift.max(1, cycles) * AliveConfig.breathCycleMs
             }
         case .deep:
             break
+        }
+
+        // 一定の間隔で、音も振動もなくゆっくり寝返りを打つ（インタラクション 43・49）
+        if s.isAsleep && s.nextRollAt != 0 && now >= s.nextRollAt {
+            s.nextRollAt = now + jitter(AliveConfig.rollOverMs, rand)
+            cue(&s, .rollOver)
         }
     }
 
@@ -329,11 +355,19 @@ public enum AliveMachine {
         s.cradleSleepAt = now + AliveConfig.soothedToSleepMs
     }
 
-    /// 名前を呼ばれた（インタラクション 2・14・26・38・45）。
-    /// 寝ていれば、驚かず怒らずに、閉じた目がゆっくり開いて寝起きになる。
+    /// 名前を呼ばれた（インタラクション 2・14・26・38・45・51）。
+    /// 浅い眠りなら、驚かず怒らずに、閉じた目がゆっくり開いて寝起きになる。
+    /// 深い眠りでは1回目は起きず、続けてもう一度呼ばれたら同じように起きる。
     /// 名前で呼ぶのはやさしい起こし方なので、持ち上げて起こされた後の驚き・怒りの続きもここで収める。
     static func onCalledByName(_ s: inout AliveState, _ now: Ms, _ rand: Rand, _ fx: inout [AliveEffect]) {
         guard !s.suspended else { return }
+        if s.sleep == .deep && now - s.lastDeepCallAt > AliveConfig.deepSleepRecallWindowMs {
+            // 起きない。いびきが一瞬止まり、また続く
+            s.lastDeepCallAt = now
+            pauseSnoring(&s, now)
+            return
+        }
+        s.lastDeepCallAt = -.infinity
         s.lastActivityAt = now
         // 置いたままなら、眠くなるまでをここから数え直す（すぐ眠り直さないように）
         if s.stillSince != nil { s.stillSince = now }
@@ -430,13 +464,22 @@ public enum AliveMachine {
             setEmotion(&s, .question, now, rand)
             if rand() < AliveConfig.peekEyeChance { cue(&s, .peekEye) }
         case .strongShake:
-            // 起きない。浅い眠りでは「?」でもぞもぞ動く（深い眠りのいびきが止まるのは未実装）
-            guard !deep else { return }
+            // 起きない。浅い眠りでは「?」でもぞもぞ動く。深い眠りでは、いびきが一瞬止まってまた続く（インタラクション 48）
+            if deep {
+                pauseSnoring(&s, now)
+                return
+            }
             setEmotion(&s, .question, now, rand)
             cue(&s, .wiggle)
         case .tilt, .still, .placed:
             break
         }
+    }
+
+    /// いびきを少しの間止め、そこから周期をやり直す
+    static func pauseSnoring(_ s: inout AliveState, _ now: Ms) {
+        s.snoreQuietUntil = now + AliveConfig.snoreQuietMs
+        s.sleepRhythmEpoch = s.snoreQuietUntil
     }
 
     /// 寝起き（インタラクション 1・5・6・7）

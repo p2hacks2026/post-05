@@ -73,6 +73,15 @@ public enum AliveConfig {
     public static let rapidTapsToAngerGroggy = 3
     /// 眠そうなときになでられて・目を触られてから、眠りに落ちるまで
     public static let soothedToSleepMs: Ms = 6 * TimeUnit.sec
+    /// 深い眠りでは、名前を1回呼んでも起きない。この時間のうちにもう一度呼ばれたら起きる（ユーザが決定）
+    public static let deepSleepRecallWindowMs: Ms = 30 * TimeUnit.sec
+    /// 寝息の1周期（浅い眠り）と、いびきの1周期（深い眠り。呼吸がさらに遅くなる）。音のファイルの長さと同じ
+    public static let breathCycleMs: Ms = 4800
+    public static let snoreCycleMs: Ms = 6000
+    /// 深い眠りで強く揺らされた・名前を呼ばれたとき、いびきが止まっている時間
+    public static let snoreQuietMs: Ms = 2500
+    /// 寝ている間に寝返りを打つ間隔（±15% の揺らぎ）
+    public static let rollOverMs: Ms = 45 * TimeUnit.sec
     /// 名前を呼ばれて、声の主を探してから返事をするまで
     public static let lookAroundMs: Ms = 900
 

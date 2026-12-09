@@ -26,6 +26,8 @@ final class AliveEngine {
     private let muteGuard: SelfMotionGuard
     private let haptics: HapticsService
     private let audio: AudioService
+    /// 寝息・いびき
+    private let sleepSound = SleepSoundService()
 
     @ObservationIgnored private var tickTask: Task<Void, Never>?
     @ObservationIgnored private var isActive = true
@@ -135,6 +137,7 @@ final class AliveEngine {
         let r = AliveMachine.reduce(alive, event, now: now, timings: AliveConfig.timings)
         for fx in r.effects { run(fx) }
         if r.state != alive { alive = r.state }
+        sleepSound.update(alive)
         recordSleep(prev: prev, event: event, now: now)
         if prev.isAsleep != alive.isAsleep {
             sleepChanged()
@@ -195,6 +198,7 @@ final class AliveEngine {
 
     private func apply(settings s: Settings) {
         audio.enabled = s.soundEnabled
+        sleepSound.enabled = s.soundEnabled
         haptics.enabled = s.hapticsEnabled
     }
 

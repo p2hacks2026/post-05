@@ -7,6 +7,8 @@ struct MouthView: View {
     let width: CGFloat
     let color: Color
     let bg: Color
+    /// いびきの口の開き具合 0...1（snore のときだけ使う）
+    var open: CGFloat = 0
 
     var body: some View {
         let lw = 11 * width / 200
@@ -24,6 +26,7 @@ struct MouthView: View {
             case .wavy: MouthPath(part: .wavy).stroke(color, style: stroke)
             case .calm: MouthPath(part: .calm).stroke(color, style: stroke)
             case .shut: MouthPath(part: .shut).stroke(color, style: stroke)
+            case .snore: MouthPath(part: .snore(open)).fill(color)
             }
         }
         .frame(width: width, height: width / 2)
@@ -33,6 +36,8 @@ struct MouthView: View {
 struct MouthPath: Shape {
     enum Part {
         case smile, big, o, zigzag, yawnOuter, yawnInner, flat, wavy, calm, shut
+        /// 少し開いた口。いびきに合わせて開く（0...1）
+        case snore(CGFloat)
     }
     let part: Part
 
@@ -73,6 +78,8 @@ struct MouthPath: Shape {
             path.addQuadCurve(to: p(140, 52), control: p(126, 38))
         case .calm:
             path.move(to: p(76, 46)); path.addQuadCurve(to: p(124, 46), control: p(100, 60))
+        case .snore(let open):
+            return ellipse(100, 54, 9 + 5 * open, 4 + 9 * open)
         case .shut:
             // きゅっと結ぶ：短く、口角が少し下がる
             path.move(to: p(84, 54)); path.addQuadCurve(to: p(116, 54), control: p(100, 44))

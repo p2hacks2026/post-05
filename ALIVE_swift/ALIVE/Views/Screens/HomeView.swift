@@ -20,7 +20,8 @@ struct HomeView: View {
             let faceWidth = min((geo.size.width - 32) * 0.92, geo.size.height * 0.5, 520)
             AliveFaceView(spec: face, width: faceWidth, bg: bg, pokeKey: pokeKey, cue: alive.cue, cueSeq: alive.cueSeq,
                           onTouchPart: { engine.dispatch(.touch($0)) },
-                          onStroke: { engine.dispatch(.stroke) })
+                          onStroke: { engine.dispatch(.stroke) },
+                          sleepRhythm: alive.isAsleep ? SleepRhythm(alive) : nil)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
                 // 目と口以外（顔の外も含む）のタップ。目・口のタップは AliveFaceView が受ける

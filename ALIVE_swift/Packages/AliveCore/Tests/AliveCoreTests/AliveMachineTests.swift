@@ -57,8 +57,7 @@ final class AliveMachineTests: XCTestCase {
     func testLongStillnessBecomesDeepSleep() {
         let s = sleepAt(0)
         XCTAssertEqual(s.sleep, .light)
-        let r = play(s, [Step(event: .tick, now: s.sleepStartedAt! + T.lightToDeepMs + 1)])
-        XCTAssertEqual(r.s.sleep, .deep)
+        XCTAssertEqual(deepAt(0).sleep, .deep)
     }
 
     func testKeepsAwakeWhileMoved() {
@@ -90,7 +89,7 @@ final class AliveMachineTests: XCTestCase {
 
     func testLiftFromDeepSleepIsAnger() {
         let s = sleepAt(0)
-        let deep = play(s, [Step(event: .tick, now: s.sleepStartedAt! + T.lightToDeepMs + 1)]).s
+        let deep = deepAt(0)
         let woke = AliveMachine.reduce(deep, .motion(.lift), now: deep.lastTickAt + 10, timings: T, rand: mid).state
         let angry = play(woke, [Step(event: .tick, now: woke.pending!.at)]).s
         XCTAssertEqual(angry.emotion, .anger)
@@ -124,8 +123,8 @@ final class AliveMachineTests: XCTestCase {
     }
 
     func testDeepSleepIgnoresShakesAndTaps() {
-        let s = sleepAt(0)
-        let deep = play(s, [Step(event: .tick, now: s.sleepStartedAt! + T.lightToDeepMs + 1)]).s
+        let deep = deepAt(0)
+        XCTAssertEqual(deep.sleep, .deep)
         let t = deep.lastTickAt + 10
         let r = play(deep, [
             Step(event: .motion(.lightShake), now: t),
@@ -222,13 +221,22 @@ final class AliveMachineTests: XCTestCase {
 
     // MARK: 名前を呼ぶ
 
-    func testCallingNameWakesGentlyFromDeepSleep() {
+    func testCallingNameTwiceWakesGentlyFromDeepSleep() {
         let t0: Ms = 1_000_000
         var s = sleepAt(t0)
         s = play(s, ticks(from: t0 + 40_000, to: t0 + 40_000 + T.lightToDeepMs + 2000)).s
         XCTAssertEqual(s.sleep, .deep)
-        let now = t0 + 40_000 + T.lightToDeepMs + 3000
-        let r = play(s, [Step(event: .calledByName, now: now)])
+        // 1回目は起きない
+        let first = t0 + 40_000 + T.lightToDeepMs + 3000
+        let once = play(s, [Step(event: .calledByName, now: first)])
+        XCTAssertEqual(once.s.sleep, .deep)
+        XCTAssertTrue(once.effects.isEmpty)
+        // 30秒より空けて呼んでも、1回目と数え直す
+        let late = play(once.s, [Step(event: .calledByName, now: first + AliveConfig.deepSleepRecallWindowMs + 1)])
+        XCTAssertEqual(late.s.sleep, .deep)
+        // 続けてもう一度呼ぶと起きる
+        let now = first + AliveConfig.deepSleepRecallWindowMs + 5000
+        let r = play(late.s, [Step(event: .calledByName, now: now)])
         // 驚かず、怒らずに、閉じた目がゆっくり開いて寝起きになる
         XCTAssertEqual(r.s.sleep, .groggy)
         XCTAssertEqual(r.s.emotion, .neutral)
@@ -273,6 +281,14 @@ final class AliveMachineTests: XCTestCase {
         let r = play(AliveState(now: t0), [Step(event: .appBackground, now: t0), Step(event: .calledByName, now: t0 + 100)])
         XCTAssertEqual(r.s.emotion, .neutral)
         XCTAssertTrue(r.effects.isEmpty)
+    }
+
+    func testCallingNameOnceWakesFromLightSleep() {
+        let s = sleepAt(0)
+        XCTAssertEqual(s.sleep, .light)
+        let r = play(s, [Step(event: .calledByName, now: s.lastTickAt + 10)])
+        XCTAssertEqual(r.s.sleep, .groggy)
+        XCTAssertEqual(r.s.cue, .slowWake)
     }
 
     // MARK: 寝起き
@@ -501,6 +517,55 @@ final class AliveMachineTests: XCTestCase {
         ] + (0..<6).map { Step(event: .touch(.body), now: t + 300 + Ms($0) * 100) })
         XCTAssertEqual(r.s.sleep, .light)
         XCTAssertEqual(r.s.emotion, .neutral)
+        XCTAssertTrue(r.effects.isEmpty)
+    }
+
+    // MARK: 寝ている間
+
+    private func deepAt(_ t0: Ms) -> AliveState {
+        let s = sleepAt(t0)
+        return play(s, ticks(from: s.sleepStartedAt! + T.lightToDeepMs, to: s.sleepStartedAt! + T.lightToDeepMs + AliveConfig.breathCycleMs + 1000, every: 1000)).s
+    }
+
+    func testDeepensAtTheEndOfABreath() {
+        let s = sleepAt(0)
+        XCTAssertEqual(s.sleepRhythmEpoch, s.sleepStartedAt)
+        let start = s.sleepStartedAt!
+        // 3分たったら、寝息の1回分が終わる切れ目を予定する（まだ浅い眠り）
+        var r = play(s, [Step(event: .tick, now: start + T.lightToDeepMs + 100)])
+        XCTAssertEqual(r.s.sleep, .light)
+        let at = r.s.deepAt
+        XCTAssertGreaterThan(at, start + T.lightToDeepMs + 100)
+        XCTAssertEqual((at - start).truncatingRemainder(dividingBy: AliveConfig.breathCycleMs), 0) // 周期の切れ目
+        XCTAssertLessThanOrEqual(at - (start + T.lightToDeepMs + 100), AliveConfig.breathCycleMs)
+        // 切れ目を過ぎたら深い眠り。いびきの周期は切れ目から始まる
+        r = play(r.s, [Step(event: .tick, now: at + 300)])
+        XCTAssertEqual(r.s.sleep, .deep)
+        XCTAssertEqual(r.s.sleepRhythmEpoch, at)
+        XCTAssertEqual(r.s.deepAt, 0)
+        XCTAssertEqual(FaceDeriver.derive(emotion: r.s.emotion, sleep: r.s.sleep).mouth, .snore)
+    }
+
+    func testSnoringPausesOnStrongShakeAndFirstCall() {
+        let d = deepAt(0)
+        let t = d.lastTickAt + 10
+        var r = play(d, [Step(event: .motion(.strongShake), now: t)])
+        XCTAssertEqual(r.s.sleep, .deep)
+        XCTAssertEqual(r.s.snoreQuietUntil, t + AliveConfig.snoreQuietMs)
+        XCTAssertEqual(r.s.sleepRhythmEpoch, r.s.snoreQuietUntil) // 止まったあと、周期をやり直す
+        XCTAssertTrue(r.effects.isEmpty)
+        r = play(d, [Step(event: .calledByName, now: t)])
+        XCTAssertEqual(r.s.sleep, .deep)
+        XCTAssertEqual(r.s.snoreQuietUntil, t + AliveConfig.snoreQuietMs)
+    }
+
+    func testRollsOverPeriodicallyWithoutSoundOrHaptics() {
+        let s = sleepAt(0)
+        XCTAssertGreaterThan(s.nextRollAt, s.sleepStartedAt!)
+        let seq = s.cueSeq
+        let r = play(s, ticks(from: s.lastTickAt + 1000, to: s.lastTickAt + AliveConfig.rollOverMs * 3, every: 1000))
+        XCTAssertEqual(r.s.cue, .rollOver)
+        XCTAssertGreaterThanOrEqual(r.s.cueSeq - seq, 2)
         XCTAssertTrue(r.effects.isEmpty)
     }
 }

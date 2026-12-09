@@ -9,7 +9,7 @@ struct SettingsView: View {
         // 下から上へのスワイプで閉じるので、スクロールはしない（項目が少ないので収まる）
         VStack(alignment: .leading, spacing: 0) {
             SectionTitle("音・振動")
-            toggleRow("鳴き声・効果音", binding(\.soundEnabled))
+            toggleRow("鳴き声・寝息・いびき", binding(\.soundEnabled))
             note("名前を聞き取るためにマイクを使っている間は、iPhoneのサイレントモード中も鳴きます。")
             toggleRow("振動", binding(\.hapticsEnabled))
             Spacer(minLength: 0)
