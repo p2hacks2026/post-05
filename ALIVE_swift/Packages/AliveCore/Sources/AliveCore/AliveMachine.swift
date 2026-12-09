@@ -357,14 +357,18 @@ public enum AliveMachine {
 
     /// 名前を呼ばれた（インタラクション 2・14・26・38・45・51）。
     /// 浅い眠りなら、驚かず怒らずに、閉じた目がゆっくり開いて寝起きになる。
-    /// 深い眠りでは1回目は起きず、続けてもう一度呼ばれたら同じように起きる。
+    /// 深い眠りでは1回目は起きず（いびきが止まり、寝たまま「?」でもぞもぞする）、続けてもう一度呼ばれたら同じように起きる。
     /// 名前で呼ぶのはやさしい起こし方なので、持ち上げて起こされた後の驚き・怒りの続きもここで収める。
     static func onCalledByName(_ s: inout AliveState, _ now: Ms, _ rand: Rand, _ fx: inout [AliveEffect]) {
         guard !s.suspended else { return }
         if s.sleep == .deep && now - s.lastDeepCallAt > AliveConfig.deepSleepRecallWindowMs {
-            // 起きない。いびきが一瞬止まり、また続く
+            // 起きない。いびきが一瞬止まり、また続く。
+            // 声が届いたと分かるよう、寝たまま「?」を出してもぞもぞする（表情パーツの「?」：
+            // 声をかけられてまだ起きない時）。寝ているので音・振動は出さない
             s.lastDeepCallAt = now
             pauseSnoring(&s, now)
+            setEmotion(&s, .question, now, rand)
+            cue(&s, .wiggle)
             return
         }
         s.lastDeepCallAt = -.infinity

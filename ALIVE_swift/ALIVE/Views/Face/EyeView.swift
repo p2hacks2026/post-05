@@ -14,6 +14,8 @@ struct EyeView: View {
     /// 背景色（まぶた・瞳の表現に使う）
     let bg: Color
     var style: EyeStyle = .capsule
+    /// 見開いた目の瞳をずらす量（目の基準サイズに対する割合）。画面を見つめるときに、瞳をそちらへ寄せる
+    var pupilShift: CGSize = .zero
 
     var body: some View {
         let w = size
@@ -54,6 +56,7 @@ struct EyeView: View {
                 base(w: w)
                 if style.hasPlainBody {
                     pupil(w: w)
+                        .offset(x: pupilShift.width * w, y: pupilShift.height * w)
                 }
             }
             .scaleEffect(1.2)

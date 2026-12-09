@@ -102,7 +102,8 @@ public enum FaceDeriver {
         case .joy: return spec(.happy, .big, .bang, .joy, .joy, lively: false)
         case .confusion: return spec(.wide, .wavy, .interrobang, .confusion, .confusion, tilt: -6)
         case .question:
-            if asleep { return spec(.closed, .flat, .question, .zzz, .sleepTalk, tilt: 4) }
+            // 寝たまま青い「?」（インタラクション 40・41・45。暗い画面でも見えるように）
+            if asleep { return spec(.closed, .flat, .question, .question, .sleepTalk, tilt: 4) }
             return spec(.tilt, .flat, .question, .question, .question, tilt: 10)
         case .dizzy: return spec(.dizzy, .wavy, nil, .confusion, .dizzy, lively: false)
         case .sleepy: return spec(.half, .yawn, nil, .zzz, .yawn, lively: false)

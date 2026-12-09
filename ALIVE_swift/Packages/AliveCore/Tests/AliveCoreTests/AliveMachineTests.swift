@@ -226,11 +226,15 @@ final class AliveMachineTests: XCTestCase {
         var s = sleepAt(t0)
         s = play(s, ticks(from: t0 + 40_000, to: t0 + 40_000 + T.lightToDeepMs + 2000)).s
         XCTAssertEqual(s.sleep, .deep)
-        // 1回目は起きない
+        // 1回目は起きない。いびきが止まり、寝たまま「?」でもぞもぞする（音・振動はなし）
         let first = t0 + 40_000 + T.lightToDeepMs + 3000
         let once = play(s, [Step(event: .calledByName, now: first)])
         XCTAssertEqual(once.s.sleep, .deep)
         XCTAssertTrue(once.effects.isEmpty)
+        XCTAssertEqual(once.s.emotion, .question)
+        XCTAssertEqual(once.s.cue, .wiggle)
+        XCTAssertEqual(once.s.snoreQuietUntil, first + AliveConfig.snoreQuietMs)
+        XCTAssertEqual(FaceDeriver.derive(emotion: once.s.emotion, sleep: once.s.sleep).symbol, .question)
         // 30秒より空けて呼んでも、1回目と数え直す
         let late = play(once.s, [Step(event: .calledByName, now: first + AliveConfig.deepSleepRecallWindowMs + 1)])
         XCTAssertEqual(late.s.sleep, .deep)

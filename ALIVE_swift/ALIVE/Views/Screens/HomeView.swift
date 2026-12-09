@@ -28,12 +28,6 @@ struct HomeView: View {
                 .onTapGesture { touchFace() }
                 .accessibilityAddTraits(.isButton)
                 .accessibilityHint("タップすると喜ぶ。顔をなでることもできる")
-                // 顔がある場所。横向きでも収まるよう、顔の高さ（幅の1.15倍）の正方形にする
-                .preference(key: FaceRectKey.self, value: {
-                    let f = geo.frame(in: .global)
-                    let side = faceWidth * 1.15
-                    return CGRect(x: f.midX - side / 2, y: f.midY - side / 2, width: side, height: side)
-                }())
         }
         .ignoresSafeArea()
         .overlay(alignment: .bottom) {
