@@ -10,6 +10,8 @@ struct PersistedState: Codable {
     var callName = CallName.standard
     /// スタート画面を終えたか
     var onboarded = false
+    /// ユーザ固有の見た目（表情パーツの種類）。最初の起動時にランダムに選ぶ。nil ならまだ選んでいない
+    var look: FaceLook?
 
     init() {}
 
@@ -21,6 +23,8 @@ struct PersistedState: Codable {
         sleepLog = c.value(.sleepLog, default: d.sleepLog)
         callName = c.value(.callName, default: d.callName)
         onboarded = c.value(.onboarded, default: d.onboarded)
+        // 壊れていたら nil にして、選び直す
+        look = c.value(.look, default: d.look)
     }
 }
 
@@ -39,6 +43,11 @@ final class AppStore {
             ?? FileManager.default.temporaryDirectory
         fileURL = dir.appendingPathComponent(fileName)
         data = Self.load(from: fileURL)
+        if data.look == nil {
+            // 最初の起動（この機能より前から使っている場合は、次の起動）で一度だけ選び、以後は変えない
+            data.look = FaceLook.random()
+            save()
+        }
     }
 
     // MARK: 読み出し用
@@ -47,6 +56,7 @@ final class AppStore {
     var sleepLog: SleepLog { data.sleepLog }
     var callName: CallName { data.callName }
     var onboarded: Bool { data.onboarded }
+    var look: FaceLook { data.look ?? .classic }
 
     // MARK: スタート画面
 

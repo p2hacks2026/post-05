@@ -466,6 +466,8 @@ struct FaceRectKey: PreferenceKey {
 }
 
 extension EnvironmentValues {
+    /// ユーザ固有の見た目（表情パーツの種類）。ALIVEApp が AppStore から渡す
+    @Entry var faceLook = FaceLook.classic
     @Entry var facePeek = FacePeek()
     /// 顔を表示する向き。RootView が engine の向きから決める（画面を開いている間は止める）
     @Entry var faceOrientation: FaceOrientation = .portrait
