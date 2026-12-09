@@ -174,21 +174,6 @@ private struct SleepDonutChart: View, Animatable {
     }
 }
 
-/// 起こされ方のアイコン（輪の上に置く）
-private struct WakeIcon: View {
-    let cause: WakeCause
-    let size: CGFloat
-
-    var body: some View {
-        Image(systemName: cause == .lifted ? "iphone.gen3" : "waveform")
-            .font(.system(size: size * 0.5, weight: .bold))
-            .foregroundStyle(Palette.bgAwake)
-            .frame(width: size, height: size)
-            .background(Circle().fill(Palette.text))
-            .accessibilityHidden(true)
-    }
-}
-
 /// 色の意味（凡例）。閉じた時間を除く表示では、グレーを薄くする
 private struct SleepLegend: View {
     let axis: Axis
