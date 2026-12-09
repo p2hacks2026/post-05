@@ -17,15 +17,21 @@ struct MouthView: View {
         let stroke = StrokeStyle(lineWidth: lw, lineCap: style == .robot ? .square : .round,
                                  lineJoin: style == .robot ? .miter : .round)
         ZStack {
-            switch style {
-            case .robot: robot(stroke)
-            case .cat: cat(stroke)
-            default: normal(stroke)
+            if shape == .snore {
+                // 深い眠りの口は、口の種類によらず全員同じ（だらしなく開いた口からよだれ）
+                MouthPath(part: .snore(open)).fill(color)
+                MouthPath(part: .drool(open)).fill(color)
+            } else {
+                switch style {
+                case .robot: robot(stroke)
+                case .cat: cat(stroke)
+                default: normal(stroke)
+                }
+                if style == .fang { fang }
             }
-            if style == .fang { fang }
         }
-        // 小さな口は、全体を縮める（枠の大きさは変えない）
-        .scaleEffect(style == .small ? 0.68 : 1)
+        // 小さな口は、全体を縮める（枠の大きさは変えない）。深い眠りの口は縮めない
+        .scaleEffect(style == .small && shape != .snore ? 0.68 : 1)
         .frame(width: width, height: width / 2)
     }
 
@@ -43,7 +49,7 @@ struct MouthView: View {
         case .wavy: MouthPath(part: .wavy).stroke(color, style: stroke)
         case .calm: MouthPath(part: .calm).stroke(color, style: stroke)
         case .shut: MouthPath(part: .shut).stroke(color, style: stroke)
-        case .snore: MouthPath(part: .snore(open)).fill(color)
+        case .snore: EmptyView()   // body で全員同じ口を描く
         }
     }
 
@@ -68,7 +74,7 @@ struct MouthView: View {
             MouthPath(part: .robotBig).fill(color)
             MouthPath(part: .robotTeeth).stroke(bg, style: StrokeStyle(lineWidth: stroke.lineWidth * 0.6))
         case .o, .yawn: MouthPath(part: .robotO).fill(color)
-        case .snore: MouthPath(part: .robotSnore(open)).fill(color)
+        case .snore: EmptyView()   // body で全員同じ口を描く
         case .wavy: MouthPath(part: .robotWavy).stroke(color, style: stroke)
         case .zigzag: MouthPath(part: .zigzag).stroke(color, style: stroke)
         }
@@ -88,13 +94,14 @@ struct MouthView: View {
 struct MouthPath: Shape {
     enum Part {
         case smile, big, o, zigzag, yawnOuter, yawnInner, flat, wavy, calm, shut
-        /// 少し開いた口。いびきに合わせて開く（0...1）
+        /// 深い眠りの口：ゆるい弧の右端だけがだらしなく開く。いびきに合わせて開く（0...1）
         case snore(CGFloat)
+        /// 深い眠りのよだれ：開いた右端から垂れる涙形のしずく（いびきに合わせて少しふくらむ）
+        case drool(CGFloat)
         // ねこ口
         case catSmall, catBig
         // ロボットの口
         case robotLine, robotShort, robotSmile, robotBig, robotTeeth, robotO, robotWavy
-        case robotSnore(CGFloat)
         // 八重歯（dy: 線が下がっている分だけ歯も下げる）
         case fangBelow(CGFloat), fangInside
     }
@@ -138,7 +145,23 @@ struct MouthPath: Shape {
         case .calm:
             path.move(to: p(76, 46)); path.addQuadCurve(to: p(124, 46), control: p(100, 60))
         case .snore(let open):
-            return ellipse(100, 54, 9 + 5 * open, 4 + 9 * open)
+            let o = 4 + 7 * open
+            path.move(to: p(72, 46))
+            path.addQuadCurve(to: p(126, 48), control: p(100, 58))
+            path.addQuadCurve(to: p(108, 54 + o * 0.4), control: p(128, 56 + o))
+            path.addQuadCurve(to: p(72, 46), control: p(92, 60))
+            // 縁を丸い線で太らせて、ほかの口の線と同じ太さに見せる
+            return path.strokedPath(StrokeStyle(lineWidth: 10 * sx, lineCap: .round, lineJoin: .round)).union(path)
+        case .drool(let open):
+            // 上がとがり、下がまるい。開いた右端（x≈122）から垂れる
+            let o = 4 + 7 * open
+            let tx: CGFloat = 122, ty = 56 + o * 0.6
+            let cx: CGFloat = 126, cy = 74 + o, rr = 7.5 + 1.5 * open
+            path.move(to: p(tx, ty))
+            path.addCurve(to: p(cx + rr, cy), control1: p(tx + rr * 0.5, ty + (cy - ty) * 0.45), control2: p(cx + rr, cy - rr * 0.9))
+            path.addArc(center: p(cx, cy), radius: rr * sx, startAngle: .degrees(0), endAngle: .degrees(180), clockwise: false)
+            path.addCurve(to: p(tx, ty), control1: p(cx - rr, cy - rr * 0.9), control2: p(tx - rr * 0.2, ty + (cy - ty) * 0.4))
+            path.closeSubpath()
         case .catSmall:
             path.move(to: p(72, 44)); path.addQuadCurve(to: p(100, 46), control: p(86, 62))
             path.addQuadCurve(to: p(128, 44), control: p(114, 62))
@@ -158,9 +181,6 @@ struct MouthPath: Shape {
             for x in [78, 100, 122] as [CGFloat] { path.move(to: p(x, 34)); path.addLine(to: p(x, 52)) }
         case .robotO:
             return Path(roundedRect: CGRect(x: r.minX + 84 * sx, y: r.minY + 34 * sy, width: 32 * sx, height: 40 * sy), cornerRadius: 5 * sx)
-        case .robotSnore(let open):
-            let h = 8 + 16 * open
-            return Path(roundedRect: CGRect(x: r.minX + 88 * sx, y: r.minY + (54 - h / 2) * sy, width: 24 * sx, height: h * sy), cornerRadius: 3 * sx)
         case .robotWavy:
             path.move(to: p(58, 56))
             for (x, y) in [(58, 44), (79, 44), (79, 56), (100, 56), (100, 44), (121, 44), (121, 56), (142, 56)] as [(CGFloat, CGFloat)] {
