@@ -7,9 +7,10 @@ public func nowMs() -> Ms { Date().timeIntervalSince1970 * 1000 }
 
 // MARK: - AL!VE 生命・感情
 
-/// 睡眠の深さ（OS のスリープとは無関係なアプリ内状態）
+/// 睡眠の深さ（OS のスリープとは無関係なアプリ内状態）。
+/// groggy は「寝起き」：起こされた直後のぼんやりした状態（起きている側に数える）
 public enum SleepStage: String, Codable, Sendable {
-    case awake, drowsy, light, deep
+    case awake, groggy, drowsy, light, deep
 }
 
 /// 一時的に表に出る感情
@@ -33,6 +34,22 @@ public enum HapticPattern: String, Codable, Sendable, CaseIterable {
 
 public enum SoundName: String, Codable, Sendable, CaseIterable {
     case surprise, anger, joy, question, confusion, yawn, relief, dizzy
+    /// 寝起きの、小さな声のぼんやりした返事
+    case mumble
+}
+
+/// 表情（感情）とは別に、顔に一度だけさせる動き。状態は変えず、見た目だけ。
+public enum FaceCue: String, Codable, Sendable, CaseIterable {
+    /// 目をぱちくりさせる（持ち上げられた・眠気が覚めた）
+    case blink
+    /// きょろきょろと声の主を探す
+    case lookAround
+    /// 閉じた目がゆっくり開く（名前を呼ばれて起きる）
+    case slowWake
+    /// 寝たまま、片目がうっすら開きかけて閉じる
+    case peekEye
+    /// 寝たまま、もぞもぞと体を動かす
+    case wiggle
 }
 
 /// reducer が返す副作用。実行は呼び出し側（AliveEngine）が行う。
@@ -66,10 +83,12 @@ public struct AliveState: Equatable, Sendable {
     public var lastActivityAt: Ms
     /// 浅い睡眠に入った時刻
     public var sleepStartedAt: Ms?
-    /// 直近の起こされ具合 0...100（時間で減衰）
-    public var grumpiness: Double = 0
-    /// 最後に起こされた／乱暴にされた時刻
-    public var lastDisturbAt: Ms = 0
+    /// 最後に寝ている状態から起きた（寝起きになった）時刻
+    public var wokeAt: Ms = -.infinity
+    /// 最後に持ち上げるなどして無理に起こされた時刻（何度も起こされたら怒る）
+    public var lastRudeWakeAt: Ms = -.infinity
+    /// 眠そうなときに揺られて（ゆりかご）眠りに落ちる時刻。0 なら予定なし
+    public var cradleSleepAt: Ms = 0
     /// 自発的な眠気で眠くなっているか
     public var spontaneousDrowsy = false
     /// 少し遅れて出す反応（驚き→怒り など）
@@ -86,6 +105,9 @@ public struct AliveState: Equatable, Sendable {
     public var orientTarget: FaceOrientation = .portrait
     /// orientation を orientTarget に合わせる時刻。0 なら予定なし
     public var orientChangeAt: Ms = 0
+    /// 顔に一度だけさせる動き。cueSeq が変わったら、顔は cue の動きをする
+    public var cue: FaceCue?
+    public var cueSeq = 0
 
     public init(now: Ms) {
         lastActivityAt = now
