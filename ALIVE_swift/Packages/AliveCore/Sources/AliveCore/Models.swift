@@ -16,6 +16,20 @@ public enum SleepStage: String, Codable, Sendable {
 /// 一時的に表に出る感情
 public enum Emotion: String, Codable, Sendable, CaseIterable {
     case neutral, joy, question, surprise, anger, confusion, sleepy, relief, dizzy
+    /// なでられて、目を細めて嬉しそう
+    case content
+    /// 目を触られて、目と口をぎゅっと閉じる
+    case squeeze
+    /// 口を触られて、口を閉じて目を開く
+    case mouthShut
+}
+
+/// 画面のどこを触ったか（顔の部位）
+public enum TouchPart: String, Codable, Sendable, CaseIterable {
+    /// 目と口以外（顔の外も含む）
+    case body
+    case eyes
+    case mouth
 }
 
 /// センサーから推定される動きイベント
@@ -87,7 +101,7 @@ public struct AliveState: Equatable, Sendable {
     public var wokeAt: Ms = -.infinity
     /// 最後に持ち上げるなどして無理に起こされた時刻（何度も起こされたら怒る）
     public var lastRudeWakeAt: Ms = -.infinity
-    /// 眠そうなときに揺られて（ゆりかご）眠りに落ちる時刻。0 なら予定なし
+    /// 眠そうなときに揺られた・なでられた・目を触られたあと、眠りに落ちる時刻。0 なら予定なし
     public var cradleSleepAt: Ms = 0
     /// 自発的な眠気で眠くなっているか
     public var spontaneousDrowsy = false
@@ -105,6 +119,8 @@ public struct AliveState: Equatable, Sendable {
     public var orientTarget: FaceOrientation = .portrait
     /// orientation を orientTarget に合わせる時刻。0 なら予定なし
     public var orientChangeAt: Ms = 0
+    /// 直近のタップの時刻（連続タップで怒る判定）
+    public var recentTaps: [Ms] = []
     /// 顔に一度だけさせる動き。cueSeq が変わったら、顔は cue の動きをする
     public var cue: FaceCue?
     public var cueSeq = 0
@@ -140,7 +156,10 @@ public struct AliveTimings: Equatable, Sendable {
 public enum AliveEvent: Equatable, Sendable {
     case tick
     case motion(MotionEvent)
-    case touch
+    /// 画面をタップした（どの部位か）
+    case touch(TouchPart)
+    /// 顔をなでている（指を動かしている間、一定の距離ごとに届く）
+    case stroke
     case appBackground
     case appForeground
     case orient(FaceOrientation)

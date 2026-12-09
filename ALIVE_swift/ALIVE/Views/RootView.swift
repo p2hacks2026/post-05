@@ -46,11 +46,13 @@ struct RootView: View {
     /// 表示している向き（顔と画面で共通）。engine の向きに、閉じている間だけ追いつく
     @State private var orientation: FaceOrientation = .portrait
     @State private var orientDeg: Double = 0
+    /// AL!VE の顔がある場所（画面座標）。ここから始めた指の動きは「なでる」なので、画面を開かない
+    @State private var faceRect: CGRect = .null
 
     private struct DragStart {
         var location: CGPoint
         var orientation: FaceOrientation
-        /// nil: まだ決めていない / true: 開閉の向きのスワイプ / false: それと直角なので無視
+        /// nil: まだ決めていない / true: 開閉の向きのスワイプ / false: それと直角、または顔をなでているので無視
         var onAxis: Bool?
     }
 
@@ -75,6 +77,7 @@ struct RootView: View {
             let screen = geo.size
             ZStack {
                 HomeView()
+                    .onPreferenceChange(FaceRectKey.self) { faceRect = $0 }
                     .environment(\.facePeek, facePeek(screen: screen, insets: insets))
                     .environment(\.faceOrientation, orientation)
                 panels(screen: screen, insets: insets)
@@ -369,7 +372,9 @@ struct RootView: View {
             .onChanged { v in
                 // 新しいスワイプなら、始めたときの顔の向きを覚えておく（途中で向きが変わっても使い続ける）
                 if drag?.location != v.startLocation {
-                    drag = DragStart(location: v.startLocation, orientation: orientation)
+                    // 画面を閉じている間、顔の上から始めた動きは「なでる」（画面は開かない）
+                    let onFace = panel == nil && faceRect.contains(v.startLocation)
+                    drag = DragStart(location: v.startLocation, orientation: orientation, onAxis: onFace ? false : nil)
                 }
                 guard var d = drag else { return }
                 let m = Self.split(v.translation, d.orientation)
@@ -450,6 +455,14 @@ struct FacePeek: Equatable {
     var shift: CGFloat = 0
     /// amount が ±1 のときに、顔が収まるべき長さ（direction に沿った長さ, pt）
     var room: CGFloat = .infinity
+}
+
+/// 基本画面が、AL!VE の顔がある場所（画面座標）を RootView に知らせる
+struct FaceRectKey: PreferenceKey {
+    static let defaultValue: CGRect = .null
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+        value = value.union(nextValue())
+    }
 }
 
 extension EnvironmentValues {

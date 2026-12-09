@@ -66,6 +66,13 @@ public enum AliveConfig {
     public static let cradleToSleepMs: Ms = 4 * TimeUnit.sec
     /// 浅い眠りで弱く揺らしたとき、片目がうっすら開きかける確率
     public static let peekEyeChance: Double = 0.35
+    /// 連続タップ：この時間のうちに、この回数タップされたら怒る（ユーザが決定）
+    public static let rapidTapWindowMs: Ms = 2 * TimeUnit.sec
+    public static let rapidTapsToAnger = 5
+    /// 寝起きは機嫌が悪く、少ない回数で怒る
+    public static let rapidTapsToAngerGroggy = 3
+    /// 眠そうなときになでられて・目を触られてから、眠りに落ちるまで
+    public static let soothedToSleepMs: Ms = 6 * TimeUnit.sec
     /// 名前を呼ばれて、声の主を探してから返事をするまで
     public static let lookAroundMs: Ms = 900
 
@@ -85,6 +92,9 @@ public func emotionDurationMs(_ e: Emotion) -> Ms {
     case .sleepy: return 3500
     case .relief: return 2200
     case .dizzy: return 3200
+    case .content: return 1600
+    case .squeeze: return 1400
+    case .mouthShut: return 1200
     case .neutral: return 0
     }
 }
