@@ -32,6 +32,8 @@ struct AliveFaceView: View {
     @Environment(\.facePeek) private var peek
     /// 表示する向き（RootView が決める。画面を開いている間は変わらない）
     @Environment(\.faceOrientation) private var faceOrientation
+    /// ユーザ固有の見た目（目・眉・鼻・口の種類）
+    @Environment(\.faceLook) private var look
 
     @State private var physics = BodyPhysics()
     @State private var blink: CGFloat = 1
@@ -87,8 +89,8 @@ struct AliveFaceView: View {
             // 3. 表情の動き（顔自身の座標。ジャンプは顔にとっての「上」へ）
             VStack(spacing: width * 0.04) {
                 HStack(spacing: width * 0.14) {
-                    EyeView(shape: peekLeft ? .half : spec.eyes, side: .left, size: eyeSize, color: color, bg: bg)
-                    EyeView(shape: spec.eyes, side: .right, size: eyeSize, color: color, bg: bg)
+                    EyeView(shape: peekLeft ? .half : spec.eyes, side: .left, size: eyeSize, color: color, bg: bg, style: look.eye)
+                    EyeView(shape: spec.eyes, side: .right, size: eyeSize, color: color, bg: bg, style: look.eye)
                 }
                 // 目を触る（指で押しやすいよう、少し広めに受ける）
                 .contentShape(Rectangle().inset(by: -width * 0.04))
@@ -96,12 +98,32 @@ struct AliveFaceView: View {
                 .allowsHitTesting(onTouchPart != nil)
                 .scaleEffect(x: 1, y: blink)
                 .offset(x: eyeX, y: eyeY)
+                // 眉（ある見た目のときだけ）。まばたきでは縮まず、視線には少しだけついていく
+                .overlay(alignment: .top) {
+                    if let brow = look.brow {
+                        HStack(spacing: width * 0.14) {
+                            BrowView(style: brow, side: .left, pose: spec.brow, size: eyeSize, color: color)
+                            BrowView(style: brow, side: .right, pose: spec.brow, size: eyeSize, color: color)
+                        }
+                        .offset(x: eyeX * 0.3, y: -eyeSize * 0.32 + eyeY * 0.3)
+                        .animation(.spring(response: 0.35, dampingFraction: 0.6), value: spec.brow)
+                        .allowsHitTesting(false)
+                    }
+                }
 
-                MouthView(shape: spec.mouth, width: width * 0.42, color: color, bg: bg, open: snore)
+                MouthView(shape: spec.mouth, width: width * 0.42, color: color, bg: bg, open: snore, style: look.mouth)
                     // 口を触る
                     .contentShape(Rectangle().inset(by: -width * 0.03))
                     .onTapGesture { onTouchPart?(.mouth) }
                     .allowsHitTesting(onTouchPart != nil)
+                    // 鼻（ある見た目のときだけ）。目と口のあいだ
+                    .overlay(alignment: .top) {
+                        if let nose = look.nose {
+                            NoseView(style: nose, width: width, color: color)
+                                .offset(y: -width * 0.035)
+                                .allowsHitTesting(false)
+                        }
+                    }
             }
             .scaleEffect(breathe * pop)
             .rotationEffect(.degrees(tilt + idleTilt + sleepLean * 10))

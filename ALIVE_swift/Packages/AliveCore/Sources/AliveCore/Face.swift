@@ -68,6 +68,19 @@ public struct FaceSpec: Equatable, Sendable {
     /// まばたき・目の動きを許可するか
     public var lively: Bool
     public var mood: FaceMood
+    /// 眉の動き（眉がある見た目のときだけ使う）
+    public var brow: BrowPose {
+        switch mood {
+        case .surprise, .mouthShut: return .high
+        case .anger: return .angry
+        case .joy, .relief, .content: return .raised
+        case .confusion, .dizzy: return .worried
+        case .question: return .quizzical
+        case .squeeze: return .squeezed
+        case .sleepTalk, .yawn, .deepSleep, .lightSleep, .drowsy, .groggy: return .relaxed
+        case .normal: return .neutral
+        }
+    }
 
     public var label: String { mood.label }
 }

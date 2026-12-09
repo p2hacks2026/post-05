@@ -29,6 +29,8 @@ struct ALIVEApp: App {
             .statusBarHidden(true)
             .environment(app)
             .environment(engine)
+            // ユーザ固有の見た目（表情パーツの種類）
+            .environment(\.faceLook, app.look)
             .preferredColorScheme(.dark)
             .onAppear { engine.start() }
             .onChange(of: scenePhase) { _, phase in

@@ -1,7 +1,8 @@
 import SwiftUI
 import AliveCore
 
-/// 目のかたち。まばたき・視線・慣性の揺れは親（AliveFaceView）が担当する
+/// 目のかたち。まばたき・視線・慣性の揺れは親（AliveFaceView）が担当する。
+/// style（ユーザ固有の目の種類）の形のまま、shape（表情）で変化する
 struct EyeView: View {
     enum Side { case left, right }
 
@@ -12,6 +13,7 @@ struct EyeView: View {
     let color: Color
     /// 背景色（まぶた・瞳の表現に使う）
     let bg: Color
+    var style: EyeStyle = .capsule
 
     var body: some View {
         let w = size
@@ -20,37 +22,44 @@ struct EyeView: View {
             .frame(width: w * 1.3, height: w * 1.5)
     }
 
+    /// ロボットの目は、閉じた目・笑った目も角ばった線にする
+    private var angular: Bool { style == .robot || style == .led }
+
     @ViewBuilder
     private func content(w: CGFloat, stroke: CGFloat) -> some View {
+        let line = StrokeStyle(lineWidth: stroke, lineCap: angular ? .square : .round, lineJoin: angular ? .miter : .round)
         switch shape {
         case .dizzy:
             DizzyEye(color: color, lineWidth: stroke * 0.58, reverse: side == .right)
                 .frame(width: w * 1.3, height: w * 1.3)
         case .closed:
-            EyeArc(kind: .closed).stroke(color, style: StrokeStyle(lineWidth: stroke, lineCap: .round))
+            EyeArc(kind: angular ? .closedFlat : .closed).stroke(color, style: line)
         case .happy:
-            EyeArc(kind: .happy).stroke(color, style: StrokeStyle(lineWidth: stroke, lineCap: .round))
+            EyeArc(kind: angular ? .happyAngle : .happy).stroke(color, style: line)
         case .soft:
-            EyeArc(kind: .soft).stroke(color, style: StrokeStyle(lineWidth: stroke * 0.85, lineCap: .round))
+            EyeArc(kind: angular ? .softAngle : .soft).stroke(color, style: StrokeStyle(lineWidth: stroke * 0.85, lineCap: line.lineCap, lineJoin: line.lineJoin))
         case .squeeze:
             // ＞＜（鼻の側がとがる）
             EyeArc(kind: side == .left ? .squeezeLeft : .squeezeRight)
                 .stroke(color, style: StrokeStyle(lineWidth: stroke, lineCap: .round, lineJoin: .round))
         case .half:
-            UnevenRoundedRectangle(topLeadingRadius: w * 0.08, bottomLeadingRadius: w / 2,
-                                   bottomTrailingRadius: w / 2, topTrailingRadius: w * 0.08)
-                .fill(color)
-                .frame(width: w, height: w * 0.42)
-                .offset(y: w * 0.15)
+            // 上半分をまぶたで隠す
+            base(w: w)
+                .mask(alignment: .bottom) {
+                    Rectangle().frame(width: w * 1.3, height: w * 0.68)
+                }
+                .offset(y: w * 0.06)
         case .wide:
             ZStack {
-                Circle().fill(color).frame(width: w * 1.22, height: w * 1.22)
-                Circle().fill(bg).frame(width: w * 0.34, height: w * 0.34)
+                base(w: w)
+                if style.hasPlainBody {
+                    pupil(w: w)
+                }
             }
+            .scaleEffect(1.2)
         case .angry:
             ZStack(alignment: .topLeading) {
-                Capsule().fill(color)
-                    .frame(width: w, height: w * 1.05)
+                base(w: w)
                     .frame(width: w * 1.3, height: w * 1.5)
                     .offset(y: w * 0.125)
                 // 斜めのまぶた
@@ -63,17 +72,87 @@ struct EyeView: View {
             .clipped()
         case .tilt:
             // 首をかしげると左右の目の大きさが変わる
-            let k: CGFloat = side == .left ? 0.78 : 1.05
-            Ellipse().fill(color).frame(width: w * k, height: w * 1.15 * k)
+            base(w: w).scaleEffect(side == .left ? 0.78 : 1.05)
         case .open:
-            Capsule().fill(color).frame(width: w, height: w * 1.18)
+            base(w: w)
         }
+    }
+
+    /// 見開いた目の瞳（背景色の穴）
+    @ViewBuilder
+    private func pupil(w: CGFloat) -> some View {
+        if angular {
+            RoundedRectangle(cornerRadius: w * 0.04).fill(bg).frame(width: w * 0.3, height: w * 0.3)
+        } else {
+            Circle().fill(bg).frame(width: w * 0.32, height: w * 0.32)
+        }
+    }
+
+    /// 開いた目の形（目の種類ごと）
+    @ViewBuilder
+    private func base(w: CGFloat) -> some View {
+        switch style {
+        case .capsule:
+            Capsule().fill(color).frame(width: w, height: w * 1.18)
+        case .round:
+            Circle().fill(color).frame(width: w * 1.05, height: w * 1.05)
+        case .oval:
+            Ellipse().fill(color).frame(width: w * 1.25, height: w * 0.8)
+        case .bead:
+            Circle().fill(color).frame(width: w * 0.62, height: w * 0.62)
+        case .cat:
+            // アーモンド形に、縦長の瞳。目尻が少し上がる
+            ZStack {
+                AlmondShape().fill(color).frame(width: w * 1.25, height: w * 0.92)
+                Capsule().fill(bg).frame(width: w * 0.17, height: w * 0.74)
+            }
+            .rotationEffect(.degrees(side == .left ? -10 : 10))
+        case .robot:
+            RoundedRectangle(cornerRadius: w * 0.14).fill(color).frame(width: w, height: w)
+        case .led:
+            RoundedRectangle(cornerRadius: w * 0.08).fill(color).frame(width: w * 1.25, height: w * 0.38)
+        case .sparkle:
+            // まるに、光の粒（背景色）が2つ
+            ZStack {
+                Circle().fill(color).frame(width: w * 1.08, height: w * 1.08)
+                Circle().fill(bg).frame(width: w * 0.3, height: w * 0.3).offset(x: -w * 0.2, y: -w * 0.22)
+                Circle().fill(bg).frame(width: w * 0.13, height: w * 0.13).offset(x: w * 0.2, y: w * 0.2)
+            }
+        case .droopy:
+            // 目尻が下がる
+            Ellipse().fill(color).frame(width: w * 1.12, height: w * 0.78)
+                .rotationEffect(.degrees(side == .left ? -16 : 16))
+        case .ring:
+            Circle().strokeBorder(color, lineWidth: w * 0.24).frame(width: w * 1.05, height: w * 1.05)
+        }
+    }
+}
+
+extension EyeStyle {
+    /// 中に模様がなく、見開いたときに瞳を描き足す種類
+    var hasPlainBody: Bool {
+        switch self {
+        case .capsule, .round, .oval, .bead, .robot, .droopy: return true
+        case .cat, .led, .sparkle, .ring: return false
+        }
+    }
+}
+
+/// 猫の目のアーモンド形（左右がとがる）
+struct AlmondShape: Shape {
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: r.minX, y: r.midY))
+        p.addQuadCurve(to: CGPoint(x: r.maxX, y: r.midY), control: CGPoint(x: r.midX, y: r.minY - r.height * 0.5))
+        p.addQuadCurve(to: CGPoint(x: r.minX, y: r.midY), control: CGPoint(x: r.midX, y: r.maxY + r.height * 0.5))
+        p.closeSubpath()
+        return p
     }
 }
 
 /// 閉じた目・笑った目などの弧（viewBox 130×150 で設計した座標を拡大して描く）
 struct EyeArc: Shape {
-    enum Kind { case closed, happy, soft, squeezeLeft, squeezeRight }
+    enum Kind { case closed, happy, soft, squeezeLeft, squeezeRight, closedFlat, happyAngle, softAngle }
     let kind: Kind
 
     func path(in r: CGRect) -> Path {
@@ -91,6 +170,17 @@ struct EyeArc: Shape {
         case .soft:
             path.move(to: p(28, 85))
             path.addQuadCurve(to: p(102, 85), control: p(65, 60))
+        case .closedFlat:
+            path.move(to: p(25, 88))
+            path.addLine(to: p(105, 88))
+        case .happyAngle:
+            path.move(to: p(25, 98))
+            path.addLine(to: p(65, 62))
+            path.addLine(to: p(105, 98))
+        case .softAngle:
+            path.move(to: p(28, 88))
+            path.addLine(to: p(65, 72))
+            path.addLine(to: p(102, 88))
         case .squeezeLeft:
             path.move(to: p(30, 55))
             path.addLine(to: p(100, 82))
