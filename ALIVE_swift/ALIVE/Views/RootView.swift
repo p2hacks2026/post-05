@@ -108,6 +108,14 @@ struct RootView: View {
         .onAppear {
             orientation = engine.alive.orientation
             orientDeg = orientation.degrees
+            #if DEBUG
+            // 開発中だけ：起動オプション -debugPanel sleepToday（settings）で、その画面を開いた状態で始める（シミュレータで確かめるため）
+            switch UserDefaults.standard.string(forKey: "debugPanel") {
+            case "sleepToday": panel = .sleepToday
+            case "settings": panel = .settings
+            default: break
+            }
+            #endif
         }
         .onChange(of: engine.alive.orientation) { _, next in
             // 画面を開いている間は回らない（閉じたときに追いつく）

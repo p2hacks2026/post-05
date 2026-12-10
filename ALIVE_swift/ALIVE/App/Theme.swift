@@ -21,6 +21,7 @@ enum Palette {
     // 今日の睡眠画面のドーナツ
     static let sleepAwake = Color(hex: 0xFFA552) // 起きている：オレンジ
     static let sleepAsleep = Color(hex: 0x8FD3FF) // 寝ている：水色
+    static let sleepTogether = Color(hex: 0x74C99A) // みんなで寝ている：緑（みんなで作業の輪と同じ緑）
     static let sleepClosed = Color(hex: 0x4A4A52) // 閉じている：グレー
     // 起こした時刻のアイコン（白い丸の上に描く）
     static let wakeLifted = Color(hex: 0xE5484D) // 持ち上げて起こした：赤

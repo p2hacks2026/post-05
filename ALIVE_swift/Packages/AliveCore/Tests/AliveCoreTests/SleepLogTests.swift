@@ -27,6 +27,40 @@ final class SleepLogTests: XCTestCase {
         ])
     }
 
+    /// みんなで作業していて、仲間も全員寝ている間は「みんなで寝ている」。誰かが起きたら「寝ている」に戻る
+    func testTogetherWhileWholeGroupAsleep() {
+        var log = SleepLog()
+        let t0 = 100 * hour
+        var me = state(.light)
+        me.inGroup = true
+        log.open(state: me, now: t0)
+        // 仲間が遅れて眠った
+        XCTAssertTrue(log.refresh(state: me, together: true, now: t0 + 5 * min))
+        XCTAssertFalse(log.refresh(state: me, together: true, now: t0 + 6 * min))
+        // 仲間が起こされた（自分はまだ寝ている）
+        log.refresh(state: me, together: false, now: t0 + 30 * min)
+        // 自分も飛び起きた
+        var woke = me
+        woke.sleep = .groggy
+        log.record(prev: me, event: .group(.alarm), next: woke, together: false, now: t0 + 31 * min)
+        XCTAssertEqual(log.timeline(from: t0, to: t0 + hour), [
+            ActivitySegment(.asleep, t0, t0 + 5 * min),
+            ActivitySegment(.together, t0 + 5 * min, t0 + 30 * min),
+            ActivitySegment(.asleep, t0 + 30 * min, t0 + 31 * min),
+            ActivitySegment(.awake, t0 + 31 * min, t0 + hour),
+        ])
+    }
+
+    /// 仲間がいなければ、together と言われても「寝ている」。起きていれば「起きている」
+    func testTogetherNeedsGroupAndSleep() {
+        XCTAssertEqual(SleepLog.activity(of: state(.light), together: true), .asleep)
+        var awake = state(.awake)
+        awake.inGroup = true
+        XCTAssertEqual(SleepLog.activity(of: awake, together: true), .awake)
+        XCTAssertTrue(SleepLog.isSleep(.together))
+        XCTAssertFalse(SleepLog.isSleep(.closed))
+    }
+
     func testBackgroundIsClosed() {
         var log = SleepLog()
         let t0 = 100 * hour

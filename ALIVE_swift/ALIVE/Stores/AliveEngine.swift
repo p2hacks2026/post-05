@@ -222,14 +222,30 @@ final class AliveEngine {
         guard app.onboarded else { return }
         let next = alive
         // 過ごし方が変わったか、起こされたときだけ記録を書き換える（毎回書き換えると画面が無駄に描き直される）
-        var changed = app.sleepLog.current != SleepLog.activity(of: next)
+        let together = flockAsleep
+        var changed = app.sleepLog.current != SleepLog.activity(of: next, together: together)
         if prev.isAsleep, !next.isAsleep, SleepLog.wakeCause(of: event) != nil { changed = true }
         let due = now - sleepLogSavedAt >= Self.sleepLogSaveIntervalMs
         guard changed || due else { return }
         app.updateSleepLog(save: true) { log in
-            log.record(prev: prev, event: event, next: next, now: now)
+            log.record(prev: prev, event: event, next: next, together: together, now: now)
             log.see(now: now)
         }
+        sleepLogSavedAt = now
+    }
+
+    /// 仲間がいて、自分も仲間も全員が寝ているか（今日の睡眠画面の「みんなで寝ている」）
+    private var flockAsleep: Bool {
+        alive.isAsleep && alive.inGroup && !group.members.isEmpty
+            && group.members.allSatisfy { peerStatus[$0]?.isAsleep == true }
+    }
+
+    /// 仲間の様子が変わったとき（自分の状態は変わっていない）に、過ごし方を記録し直す
+    private func refreshSleepLog() {
+        guard app.onboarded else { return }
+        let state = alive, together = flockAsleep, now = nowMs()
+        guard app.sleepLog.current != SleepLog.activity(of: state, together: together) else { return }
+        app.updateSleepLog(save: true) { $0.refresh(state: state, together: together, now: now) }
         sleepLogSavedAt = now
     }
 
@@ -397,6 +413,8 @@ final class AliveEngine {
         // 新しい仲間に、今の様子を伝える
         sentStatus = nil
         sendStatusIfChanged()
+        // 寝ている途中で新しい人が加わったら、全員が寝るまでは「みんなで寝ている」に数えない
+        refreshSleepLog()
     }
 
     private func memberRemoved(_ id: String, _ removal: GroupService.Removal) {
@@ -413,6 +431,8 @@ final class AliveEngine {
         }
         // ひとりに戻って、トグルが ON のままなら、また探す
         updateSearching()
+        // 起きていた仲間が抜けて、残りが全員寝ていれば「みんなで寝ている」になる
+        refreshSleepLog()
     }
 
     private func received(_ message: FlockMessage, from id: String) {
@@ -420,6 +440,7 @@ final class AliveEngine {
         switch message {
         case .status(let st):
             peerStatus[id] = st
+            refreshSleepLog()
             leaderStep(now: now)
         case .plan(let p):
             // リーダーの予定だけに従う。時刻は自分の時計に直す
