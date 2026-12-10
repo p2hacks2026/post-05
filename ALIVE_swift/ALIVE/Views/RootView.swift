@@ -46,6 +46,9 @@ struct RootView: View {
     @State private var hintRequests = 0
     @State private var hintHold: Double = 0
 
+    /// みんなで作業しているときの知らせを出しているか
+    @State private var noticeShown = false
+
     /// 表示している向き（顔と画面で共通）。engine の向きに、閉じている間だけ追いつく
     @State private var orientation: FaceOrientation = .portrait
     @State private var orientDeg: Double = 0
@@ -130,6 +133,14 @@ struct RootView: View {
             try? await Task.sleep(for: .seconds(0.4))
             guard !Task.isCancelled, panel == nil else { return }
             rotate(to: engine.alive.orientation)
+        }
+        .task(id: engine.groupNotice?.seq) {
+            // みんなで作業しているときの知らせを、少しの間だけ出す
+            guard engine.groupNotice != nil else { return }
+            withAnimation(.easeOut(duration: 0.3)) { noticeShown = true }
+            try? await Task.sleep(for: .seconds(AliveEngine.noticeSeconds))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeIn(duration: 0.6)) { noticeShown = false }
         }
         .onChange(of: isDragging) { _, dragging in
             // スワイプが途中で取り消されたとき（onEnded が呼ばれない）に元へ戻す
@@ -260,6 +271,7 @@ struct RootView: View {
                       at: sEdge.opposite, size: size, metrics: m, pad: pad, shown: sleepShown, hinting: hinting,
                       swing: sleepSwing)
                 .accessibilityHidden(panel != .sleepToday)
+            groupOverlay(pad: pad, hinting: hinting)
         }
         .frame(width: size.width, height: size.height)
         .rotationEffect(.degrees(orientDeg))
@@ -317,6 +329,38 @@ struct RootView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: edge.alignment)
 
         return ZStack { marks; body }
+    }
+
+    // MARK: みんなで作業
+
+    /// 知らせ（顔にとっての上のほうに、文字だけ）と、参加人数のマーク（タップしたときだけ。顔にとっての右上）
+    private func groupOverlay(pad: EdgeInsets, hinting: Bool) -> some View {
+        let count = engine.group.members.count
+        return ZStack {
+            if noticeShown, let notice = engine.groupNotice {
+                Text(notice.text)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Palette.text)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 24)
+                    .padding(.top, pad.top + Self.edgeMargin + Self.markLength + 8)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .transition(.opacity)
+                    .allowsHitTesting(false)
+            }
+            HStack(spacing: 5) {
+                Image(systemName: "person.2.fill").font(.system(size: 15))
+                Text("\(count + 1)").font(.system(size: 15, weight: .semibold)).monospacedDigit()
+            }
+            .foregroundStyle(Palette.textDim)
+            .padding(.top, pad.top + Self.edgeMargin + 4)
+            .padding(.trailing, pad.trailing + 20)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+            .opacity(hinting && count > 0 ? 1 : 0)
+            .allowsHitTesting(false)
+            .accessibilityLabel("\(count + 1)人でみんなで作業しています")
+            .accessibilityHidden(count == 0)
+        }
     }
 
     /// 辺 edge の真ん中（揺れの支点）

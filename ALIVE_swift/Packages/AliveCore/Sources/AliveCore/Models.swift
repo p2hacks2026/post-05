@@ -22,6 +22,8 @@ public enum Emotion: String, Codable, Sendable, CaseIterable {
     case squeeze
     /// 口を触られて、口を閉じて目を開く
     case mouthShut
+    /// 仲間とつながって喜ぶ（顔は喜びと同じ。記号は「!」の代わりに、輪が絡み合った鎖）
+    case linked
 }
 
 /// 画面のどこを触ったか（顔の部位）
@@ -137,6 +139,12 @@ public struct AliveState: Equatable, Sendable {
     /// 顔に一度だけさせる動き。cueSeq が変わったら、顔は cue の動きをする
     public var cue: FaceCue?
     public var cueSeq = 0
+    /// みんなで作業している（近くの AL!VE とつながっている）。
+    /// この間は、ひとりで眠くなる・眠る流れを止め、みんなで決めた時刻にそろって眠る（GroupSignal）
+    public var inGroup = false
+    /// 仲間を探している（「近くの AL!VE を探す」が ON で、まだ仲間がいない）。
+    /// この間は起きたまま、何にも反応せず、眠くもならない
+    public var searching = false
 
     public init(now: Ms) {
         lastActivityAt = now
@@ -178,6 +186,27 @@ public enum AliveEvent: Equatable, Sendable {
     case orient(FaceOrientation)
     /// 登録した名前で呼ばれた（音声認識。判定はアプリ側で NameMatcher を使う）
     case calledByName
+    /// みんなで作業しているときの合図（つながった・そろって眠る・誰かが起こされた など）
+    case group(GroupSignal)
+}
+
+/// みんなで作業しているときに、ほかの AL!VE とのやりとりから届く合図。
+/// 時刻はすべてこの端末の時計に直してある
+public enum GroupSignal: Equatable, Sendable {
+    /// 近くの AL!VE とつながって、みんなで作業し始めた（最初の1台とつながったとき）
+    case joined
+    /// 最後の1台とのつながりが切れて、ひとりに戻った
+    case left
+    /// 仲間を探し始めた・やめた（true で、寝ていれば起きる）
+    case searching(Bool)
+    /// 新しい仲間とつながった（起きていれば、鎖を出して喜ぶ）
+    case met
+    /// みんなでそろって、あくびをして眠そうになる
+    case drowse
+    /// みんなでそろって眠る。epoch は寝息の周期の始まり、deepAt は深い眠りに移る時刻（全員で同じ）
+    case sleep(epoch: Ms, deepAt: Ms)
+    /// 仲間の誰かが起こされた・抜けた：飛び起きて、きょろきょろする
+    case alarm
 }
 
 // MARK: - 設定

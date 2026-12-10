@@ -21,7 +21,8 @@ struct HomeView: View {
             AliveFaceView(spec: face, width: faceWidth, bg: bg, pokeKey: pokeKey, cue: alive.cue, cueSeq: alive.cueSeq,
                           onTouchPart: { engine.dispatch(.touch($0)) },
                           onStroke: { engine.dispatch(.stroke) },
-                          sleepRhythm: alive.isAsleep ? SleepRhythm(alive) : nil)
+                          sleepRhythm: alive.isAsleep ? SleepRhythm(alive) : nil,
+                          searching: alive.searching)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
                 // 目と口以外（顔の外も含む）のタップ。目・口のタップは AliveFaceView が受ける
