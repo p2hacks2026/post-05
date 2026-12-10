@@ -2,7 +2,8 @@ import SwiftUI
 import AliveCore
 
 /// 口。viewBox 200×100 で設計した形を、幅に合わせて拡大して描く。
-/// style（ユーザ固有の口の種類）の形のまま、shape（表情）で変化する
+/// style（ユーザ固有の口の種類）の形のまま、shape（表情）で変化する。
+/// Figma の部品の口は、表情ごとに Figma に描かれた形をそのまま描く（深い眠りの口だけは全員同じ）
 struct MouthView: View {
     let shape: MouthShape
     let width: CGFloat
@@ -21,6 +22,10 @@ struct MouthView: View {
                 // 深い眠りの口は、口の種類によらず全員同じ（だらしなく開いた口からよだれ）
                 MouthPath(part: .snore(open)).fill(color)
                 MouthPath(part: .drool(open)).fill(color)
+            } else if style.isFigma, let key = FigmaParts.mouthKey(shape) {
+                // Figma の部品の口。目と同じく、Figma の座標 100 を目の基準サイズ（口の幅 ÷ 2.1）にする
+                FigmaPartView(layers: FigmaParts.mouth(style, key), box: FigmaParts.mouthBox, unit: width / 210,
+                              color: color, bg: bg)
             } else {
                 switch style {
                 case .robot: robot(stroke)

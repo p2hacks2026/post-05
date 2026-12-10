@@ -52,8 +52,8 @@ struct AliveFaceView: View {
     @State private var idleY: CGFloat = 0
     @State private var idleRot: Double = 0
     @State private var stretch: CGFloat = 1
-    /// 寝たまま片目（左）がうっすら開きかけている
-    @State private var peekLeft = false
+    /// 寝たまま片目（画面の右側の目）がうっすら開きかけている
+    @State private var peeking = false
     /// 表示した時点の cueSeq（表示し直したときに、前の動きをもう一度しないように）
     @State private var shownCueSeq: Int?
     /// 最新の寝息・いびきの周期（動いているループが読む）
@@ -119,8 +119,8 @@ struct AliveFaceView: View {
             // 3. 表情の動き（顔自身の座標。ジャンプは顔にとっての「上」へ）
             VStack(spacing: width * 0.04) {
                 HStack(spacing: width * 0.14) {
-                    EyeView(shape: peekLeft ? .half : eyeShape, side: .left, size: eyeSize, color: color, bg: bg, style: look.eye, pupilShift: pupil)
-                    EyeView(shape: eyeShape, side: .right, size: eyeSize, color: color, bg: bg, style: look.eye, pupilShift: pupil)
+                    EyeView(shape: eyeShape, side: .left, size: eyeSize, color: color, bg: bg, style: look.leftEye, pupilShift: pupil, peeking: peeking, staring: interested)
+                    EyeView(shape: eyeShape, side: .right, size: eyeSize, color: color, bg: bg, style: look.rightEye, pupilShift: pupil, peeking: peeking, staring: interested)
                 }
                 // 目を触る（指で押しやすいよう、少し広めに受ける）
                 .contentShape(Rectangle().inset(by: -width * 0.04))
@@ -438,7 +438,7 @@ struct AliveFaceView: View {
     // MARK: 一度だけの動き（AliveState.cue）
 
     private func play(_ cue: FaceCue) async {
-        peekLeft = false
+        peeking = false
         switch cue {
         case .blink:
             // 目をぱちくり
@@ -467,9 +467,9 @@ struct AliveFaceView: View {
         case .peekEye:
             // 片目がうっすら開きかけて、また閉じる
             if !(await pause(ms: 250)) { return }
-            withAnimation(.easeInOut(duration: 0.3)) { peekLeft = true }
+            withAnimation(.easeInOut(duration: 0.3)) { peeking = true }
             if !(await pause(ms: 900)) { return }
-            withAnimation(.easeInOut(duration: 0.4)) { peekLeft = false }
+            withAnimation(.easeInOut(duration: 0.4)) { peeking = false }
         case .rollOver:
             // ゆっくり寝返りを打つ（まっすぐ → 左右どちらか → まっすぐ …）
             let next: Double = sleepLean != 0 ? 0 : (Bool.random() ? 1 : -1)
