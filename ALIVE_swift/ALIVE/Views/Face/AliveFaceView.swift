@@ -117,7 +117,9 @@ struct AliveFaceView: View {
 
         ZStack {
             // 3. 表情の動き（顔自身の座標。ジャンプは顔にとっての「上」へ）
-            VStack(spacing: width * 0.04) {
+            // 目と口の配置は白銀比: 目と目の間隔（中心どうし 0.40）: 目から口まで（縦）＝ √2 : 1。
+            // チームの Figma の顔の見本と同じ比。すき間 0.027 で、実際に描かれた目と口の中心が 1.40〜1.41 になる
+            VStack(spacing: width * 0.027) {
                 HStack(spacing: width * 0.14) {
                     EyeView(shape: eyeShape, side: .left, size: eyeSize, color: color, bg: bg, style: look.leftEye, pupilShift: pupil, peeking: peeking, staring: interested)
                     EyeView(shape: eyeShape, side: .right, size: eyeSize, color: color, bg: bg, style: look.rightEye, pupilShift: pupil, peeking: peeking, staring: interested)
