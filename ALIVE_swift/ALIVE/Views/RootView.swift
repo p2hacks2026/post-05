@@ -142,6 +142,14 @@ struct RootView: View {
             guard !Task.isCancelled else { return }
             withAnimation(.easeIn(duration: 0.6)) { noticeShown = false }
         }
+        .onChange(of: engine.closePanelsSeq) { _, _ in
+            // 「近くの AL!VE を探す」を ON にしたら、設定画面を閉じて顔のまわりの名前を見てもらう
+            guard panel != nil else { return }
+            withAnimation(Self.settle) {
+                panel = nil
+                dragS = 0
+            }
+        }
         .onChange(of: isDragging) { _, dragging in
             // スワイプが途中で取り消されたとき（onEnded が呼ばれない）に元へ戻す
             if !dragging, dragS != 0 {
@@ -333,15 +341,34 @@ struct RootView: View {
 
     // MARK: みんなで作業
 
-    /// 知らせ（顔にとっての上のほうに、文字だけ）と、参加人数のマーク（タップしたときだけ。顔にとっての右上）
+    /// 近くの人の名前（顔のまわりに浮かぶ）、知らせ（顔にとっての上のほうに、文字だけ）と、
+    /// 参加人数のマーク（タップしたときだけ。顔にとっての右上）
     private func groupOverlay(pad: EdgeInsets, hinting: Bool) -> some View {
         let count = engine.group.members.count
         return ZStack {
+            // 近くの人の名前（画面を開いている間は出さない）
+            PairingBubblesView(bubbles: panel == nil ? engine.group.bubbles : [],
+                               farewell: engine.group.farewell,
+                               onTap: { engine.tapBubble($0) })
             if noticeShown, let notice = engine.groupNotice {
-                Text(notice.text)
+                // 1行に収まらなければ「の」「が」の後で折り返す（言葉の途中で切れないように）
+                ViewThatFits(in: .horizontal) {
+                    Text(notice.text).fixedSize()
+                    VStack(spacing: 4) {
+                        Text((notice.owner ?? "") + notice.name).fixedSize()
+                        Text(notice.predicate).fixedSize()
+                    }
+                    VStack(spacing: 4) {
+                        if let owner = notice.owner { Text(owner) }
+                        Text(notice.name)
+                        Text(notice.predicate)
+                    }
+                }
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(Palette.text)
                     .multilineTextAlignment(.center)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(notice.text)
                     .padding(.horizontal, 24)
                     .padding(.top, pad.top + Self.edgeMargin + Self.markLength + 8)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)

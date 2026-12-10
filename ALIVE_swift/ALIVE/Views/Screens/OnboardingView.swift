@@ -4,11 +4,12 @@ import AliveCore
 /// スタート画面（はじめて起動したとき）。
 ///
 ///   1. 「静かな場所ですか？」→ ✓（この間に、日本語の認識モデルを裏で用意しておく）
-///   2. 眠っている AL!VE が登場し、名前を入力する（最初は「AL!VE」）
-///   3. 読み方を確かめる（名前から推測した読み方が入っている。間違っていれば直す）
-///   4. マイクの許可を求める
-///   5. 「『◯◯』と呼んで起こしましょう」：読み方で聞き分け、合えば AL!VE がゆっくり起きて喜ぶ
-///   6. 基本画面へ
+///   2. ユーザのニックネームを入力する（みんなで作業するときに、近くの人の画面に浮かぶ。仕様書にない手順）
+///   3. 眠っている AL!VE が登場し、名前を入力する（最初は「AL!VE」）
+///   4. 読み方を確かめる（名前から推測した読み方が入っている。間違っていれば直す）
+///   5. マイクの許可を求める
+///   6. 「『◯◯』と呼んで起こしましょう」：読み方で聞き分け、合えば AL!VE がゆっくり起きて喜ぶ
+///   7. 基本画面へ
 ///
 /// 呼んでも何度か合わなければ、「読み方を直す」「このまま始める」を出す。
 /// マイクの許可がないとき・音声の準備ができないとき・呼ばずに始めたときは、そのまま基本画面へ
@@ -19,6 +20,8 @@ import AliveCore
 struct OnboardingView: View {
     enum Step: Equatable {
         case quiet
+        /// ユーザのニックネームを入力している
+        case nickname
         /// 名前を入力している
         case naming
         /// 読み方を確かめている
@@ -40,6 +43,8 @@ struct OnboardingView: View {
     @Environment(\.openURL) private var openURL
 
     @State private var step: Step = .quiet
+    /// 入力中のニックネーム
+    @State private var nickname = ""
     /// 入力中の名前。最初は既定の名前（AL!VE）
     @State private var typed = CallName.standard.display
     /// 入力中の読み方。名前を決めたときに推測して入れる
@@ -53,13 +58,16 @@ struct OnboardingView: View {
     @State private var asleep = true
     @State private var emotion: Emotion = .neutral
 
-    enum Field { case name, reading }
+    enum Field { case nickname, name, reading }
 
     /// 目がゆっくり開いて画面が明るくなるまで
     private static let wakeSec = 1.4
     /// この回数合わなければ、読み方を直すか、このまま始めるかを選べるようにする
     private static let missesBeforeHelp = 3
-    private static let maxLength = 12
+    /// ニックネームと名前の長さの上限（近くの人の画面に浮かべるため）
+    private static let nameLimit = Flock.nameLimit
+    /// 読み方の長さの上限（漢字の名前は読みが長くなる）
+    private static let readingLimit = 16
 
     /// 読み方がかな（ひらがな・カタカナ・ー）だけで書かれているか
     private var readingIsKana: Bool { CallName.isKanaReading(reading) }
@@ -135,7 +143,7 @@ struct OnboardingView: View {
             VStack(spacing: 28) {
                 title("静かな場所ですか？")
                 message("AL!VE に名前を教えます。\nまわりが静かなところで始めてください。")
-                Button { step = .naming } label: {
+                Button { step = .nickname } label: {
                     Image(systemName: "checkmark")
                         .font(.system(size: 30, weight: .bold))
                         .foregroundStyle(Palette.bgAwake)
@@ -145,10 +153,21 @@ struct OnboardingView: View {
                 .accessibilityLabel("静かな場所です")
             }
 
+        case .nickname:
+            VStack(spacing: 20) {
+                title("あなたのニックネームを\n教えてください")
+                field($nickname, prompt: "ニックネーム", focus: .nickname, limit: Self.nameLimit, onSubmit: decideNickname)
+                message("みんなで作業するときに、近くの人の画面に出ます。\nあとから設定画面で変えられます。")
+                primaryButton("決定", action: decideNickname)
+                    .disabled(trimmedNickname.isEmpty)
+                    .opacity(trimmedNickname.isEmpty ? 0.4 : 1)
+            }
+            .onAppear { focused = .nickname }
+
         case .naming:
             VStack(spacing: 20) {
                 title("名前をつけてください")
-                field($typed, prompt: "名前", focus: .name, onSubmit: decideName)
+                field($typed, prompt: "名前", focus: .name, limit: Self.nameLimit, onSubmit: decideName)
                 primaryButton("決定", action: decideName)
                     .disabled(typed.trimmingCharacters(in: .whitespaces).isEmpty)
                     .opacity(typed.trimmingCharacters(in: .whitespaces).isEmpty ? 0.4 : 1)
@@ -158,7 +177,7 @@ struct OnboardingView: View {
         case .reading, .asking:
             VStack(spacing: 20) {
                 title("「\(typed)」の読み方")
-                field($reading, prompt: "よみがな", focus: .reading, onSubmit: decideReading)
+                field($reading, prompt: "よみがな", focus: .reading, limit: Self.readingLimit, onSubmit: decideReading)
                 if !reading.isEmpty && !readingIsKana {
                     // 打った文字は消さない（日本語入力で漢字に変換した瞬間に消えると混乱するため）
                     Text("ひらがなかカタカナで入力してください")
@@ -262,6 +281,17 @@ struct OnboardingView: View {
         return NameMatcher(reading: NameReading.romaji(name.spoken)).matches(NameReading.romaji(text))
     }
 
+    private var trimmedNickname: String {
+        nickname.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// ニックネームを決めたら、AL!VE に名前をつける
+    private func decideNickname() {
+        guard step == .nickname, !trimmedNickname.isEmpty else { return }
+        nickname = trimmedNickname
+        step = .naming
+    }
+
     /// 名前を決めたら、読み方を推測して確かめてもらう
     private func decideName() {
         guard step == .naming, !typed.trimmingCharacters(in: .whitespaces).isEmpty else { return }
@@ -317,7 +347,7 @@ struct OnboardingView: View {
     private func finish(wokeHere: Bool) {
         guard let name = callName else { return }
         let engine = engine
-        engine.register(callName: name)
+        engine.register(callName: name, nickname: trimmedNickname)
         guard !wokeHere else { return }
         // 基本画面に切り替わってから、名前を呼ばれて喜ぶ（切り替えの最中に反応すると動きが詰まって見える）
         Task { @MainActor in
@@ -328,7 +358,8 @@ struct OnboardingView: View {
 
     // MARK: 部品
 
-    private func field(_ text: Binding<String>, prompt: String, focus: Field, onSubmit: @escaping () -> Void) -> some View {
+    private func field(_ text: Binding<String>, prompt: String, focus: Field, limit: Int,
+                       onSubmit: @escaping () -> Void) -> some View {
         TextField("", text: text, prompt: Text(prompt).foregroundStyle(Palette.textFaint))
             .font(.system(size: 24, weight: .semibold))
             .foregroundStyle(Palette.text)
@@ -338,7 +369,7 @@ struct OnboardingView: View {
             .focused($focused, equals: focus)
             .onSubmit(onSubmit)
             .onChange(of: text.wrappedValue) { _, value in
-                if value.count > Self.maxLength { text.wrappedValue = String(value.prefix(Self.maxLength)) }
+                if value.count > limit { text.wrappedValue = String(value.prefix(limit)) }
             }
             .padding(.vertical, 10)
             .overlay(alignment: .bottom) {

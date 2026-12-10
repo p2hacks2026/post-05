@@ -10,6 +10,9 @@ struct PersistedState: Codable {
     var callName = CallName.standard
     /// スタート画面を終えたか
     var onboarded = false
+    /// ユーザのニックネーム（みんなで作業するときに、近くの人の画面に浮かぶ）。スタート画面で登録し、設定画面で変えられる。
+    /// この機能より前に登録を済ませた人は空のまま（「近くの AL!VE を探す」を ON にする前に入れてもらう）
+    var nickname = ""
     /// ユーザ固有の見た目（表情パーツの種類）。最初の起動時にランダムに選ぶ。nil ならまだ選んでいない
     var look: FaceLook?
 
@@ -23,6 +26,7 @@ struct PersistedState: Codable {
         sleepLog = c.value(.sleepLog, default: d.sleepLog)
         callName = c.value(.callName, default: d.callName)
         onboarded = c.value(.onboarded, default: d.onboarded)
+        nickname = c.value(.nickname, default: d.nickname)
         // 壊れていたら nil にして、選び直す
         look = c.value(.look, default: d.look)
     }
@@ -56,14 +60,23 @@ final class AppStore {
     var sleepLog: SleepLog { data.sleepLog }
     var callName: CallName { data.callName }
     var onboarded: Bool { data.onboarded }
+    var nickname: String { data.nickname }
     var look: FaceLook { data.look ?? .classic }
 
     // MARK: スタート画面
 
-    /// 呼び名を決めて、スタート画面を終える
-    func completeOnboarding(callName: CallName) {
+    /// 呼び名とニックネームを決めて、スタート画面を終える
+    func completeOnboarding(callName: CallName, nickname: String) {
         data.callName = callName
+        data.nickname = nickname
         data.onboarded = true
+        save()
+    }
+
+    /// 設定画面でニックネームを変える
+    func setNickname(_ nickname: String) {
+        guard nickname != data.nickname else { return }
+        data.nickname = nickname
         save()
     }
 

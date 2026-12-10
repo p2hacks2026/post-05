@@ -50,7 +50,9 @@ struct LinkRingsView: View {
         let s = size
         let ringR = s * 0.19 // 輪の半径
         let orbitR = s * 0.33 // 探している間に回る円の半径（輪どうしがくっつかない）
-        let sep = s * 0.165 // 鎖になったときの、輪の中心と真ん中の距離
+        // 鎖になったときの、輪の中心と真ん中の距離。重なりを浅くして、輪どうしが深い角度（約75°）で交わるようにする
+        // （角度が浅いと、くぐる部分を切るところが長くなって、端が欠けて見える）
+        let sep = s * 0.22
         let line = s * 0.11
         let waitColor = Palette.linkSearching
         let joinedColor = Palette.joy
@@ -100,12 +102,17 @@ struct LinkRingsView: View {
         context.stroke(ring(a), with: .color(color), style: style)
         context.stroke(ring(b), with: .color(color), style: style)
         if interlock {
-            // 2つの輪の輪郭は、真ん中の上下で交わる。上の交点では、輪B を切ってから輪A を描き直す（輪A が上を通る）
-            context.drawLayer { layer in
-                let box = s * 0.22
-                layer.clip(to: Path(CGRect(x: -box / 2, y: -h / 2 - box / 2, width: box, height: box)))
-                layer.stroke(ring(a), with: .color(bg), style: StrokeStyle(lineWidth: s * 0.235))
-                layer.stroke(ring(a), with: .color(color), style: style)
+            // 2つの輪の輪郭は、真ん中（x = 0）の上下で交わる。上の交点では輪A が、下の交点では輪B が上を通る。
+            // 交点のまわりの円の中だけで、下になる輪を背景の色で切ってから、上になる輪を描き直す
+            let capX = a.x + w / 2 - h / 2 // 輪A の右端の半円の中心（輪B の左端の半円と、真ん中をはさんで向かい合う）
+            let crossY = sqrt(max(0, ringR * ringR - capX * capX))
+            let r = s * 0.16
+            for (over, y) in [(a, -crossY), (b, crossY)] {
+                context.drawLayer { layer in
+                    layer.clip(to: Path(ellipseIn: CGRect(x: -r, y: y - r, width: r * 2, height: r * 2)))
+                    layer.stroke(ring(over), with: .color(bg), style: StrokeStyle(lineWidth: line * 1.8))
+                    layer.stroke(ring(over), with: .color(color), style: style)
+                }
             }
         }
     }
