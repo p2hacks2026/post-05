@@ -210,9 +210,10 @@ final class FlockPlanTests: XCTestCase {
     /// メッセージは JSON にして送れる
     func testMessageRoundTrip() throws {
         let msgs: [FlockMessage] = [
-            .hello(name: "AL!VE", token: Data([1, 2, 3])),
-            .hello(name: "ここあ", token: nil),
-            .near,
+            .hello(token: Data([1, 2, 3])),
+            .hello(token: nil),
+            .intro(nickname: "わた", name: "ここあ"),
+            .away, .request, .cancelRequest, .accept, .reject,
             .members(["a", "b"]),
             .status(FlockStatus(stage: .light, stillSince: nil, epoch: 12)),
             .plan(FlockPlan(id: "p", drowseAt: 1, sleepAt: 2, epoch: 3, deepAt: 4, targets: ["a"])),

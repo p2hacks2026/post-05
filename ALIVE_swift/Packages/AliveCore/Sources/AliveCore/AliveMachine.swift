@@ -451,11 +451,14 @@ public enum AliveMachine {
                 s.emotion = .neutral
                 s.emotionUntil = 0
                 cue(&s, .slowWake)
-            case .drowsy, .groggy:
+            case .drowsy:
                 becomeAwake(&s)
                 s.emotion = .neutral
                 s.emotionUntil = 0
                 cue(&s, .blink)
+            case .groggy:
+                // 仲間に起こされて飛び起きた直後なら、驚いた顔はそのまま
+                becomeAwake(&s)
             case .awake:
                 break
             }

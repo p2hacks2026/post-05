@@ -67,6 +67,8 @@ struct AliveFaceView: View {
     /// なでている指の、前回の位置と、まだ数えていない動いた距離
     /// 仲間を探しているときの視線（設定画面に押されていても動かす）
     @State private var searchGaze: CGSize = .zero
+    /// 仲間とつながった時刻（顔の後ろの大きな波）
+    @State private var linkedAt: Date?
     @State private var strokeLast: CGPoint?
     @State private var strokeTravel: CGFloat = 0
     /// この指の動きが、なでるかどうか（nil: まだ決めていない / false: 画面を開閉する向きなので数えない）
@@ -191,6 +193,14 @@ struct AliveFaceView: View {
             .offset(x: width * 0.02, y: -width * 0.13)
             .animation(.easeOut(duration: 0.45), value: showLink)
         }
+        // 仲間を探している間の波紋と、つながったときの大きな波。顔の後ろに置き、
+        // 画面に押されて顔がずれたり縮んだりしても、顔の中心から広がるようにする
+        .background {
+            if searching || linkedAt != nil {
+                SearchEchoView(searching: searching, linkedAt: linkedAt, faceWidth: width, reach: width * 1.5)
+                    .frame(width: width * 3, height: width * 3)
+            }
+        }
         // 2. 起き直り（横向きの縮小）
         .scaleEffect(sideScale)
         // 2. 押されてずれる（顔の座標。少し遅れてばねでついてくる）
@@ -233,6 +243,15 @@ struct AliveFaceView: View {
             }
         }
         // 寝起きは弾むが控えめ（インタラクション 3）
+        .onChange(of: spec.mood == .linked) { _, linked in
+            if linked { linkedAt = Date() }
+        }
+        .task(id: linkedAt) {
+            // 大きな波が広がり終わったら、片付ける
+            guard linkedAt != nil else { return }
+            try? await Task.sleep(for: .seconds(SearchEchoView.burstSeconds + 0.3))
+            if !Task.isCancelled { linkedAt = nil }
+        }
         .onChange(of: pokeKey) { physics.poke(strength: spec.mood == .groggy ? 0.45 : 1) }
         .task(id: cueSeq) {
             guard let shown = shownCueSeq, cueSeq != shown, let cue else { return }

@@ -10,6 +10,11 @@ import Foundation
 // 眠る時刻は「リーダー」（いちばん小さい ID の端末）が決めて全員に配る（FlockPlan）。
 // 端末ごとに時計がずれているので、ClockSync でずれを測り、受け取った時刻を自分の時計に直してから使う。
 // リーダーが抜けても、残った中でいちばん小さい ID の端末が引き継ぐ。
+//
+// つながり方（知らない人どうしが勝手につながらないように）：
+//   - 「近くの AL!VE を探す」を ON にした端末どうしが、裏で距離を測る鍵を交換し、UWB で距離を測る
+//   - 1m 以内に入った相手にだけ、ニックネームと AL!VE の名前を送る。受けた側は顔のまわりに浮かべる
+//   - お互いが相手の名前をタップしたら仲間になる（PairingBook）。グループは自分を含めて 4 人まで
 
 /// 端末どうしで送り合う、自分の AL!VE の様子（時刻は送り手の時計）
 public struct FlockStatus: Codable, Equatable, Sendable {
@@ -69,10 +74,20 @@ public struct FlockPlan: Codable, Equatable, Sendable {
 
 /// 端末どうしで送り合うメッセージ
 public enum FlockMessage: Codable, Equatable, Sendable {
-    /// つながった直後のあいさつ。name は AL!VE の名前（表示用）、token は距離を測るための鍵（UWB）
-    case hello(name: String, token: Data?)
-    /// あなたがすぐそば（30cm 以内）にいる、と測れた
-    case near
+    /// つながった直後のあいさつ。token は距離を測るための鍵（UWB）。名前はまだ送らない
+    case hello(token: Data?)
+    /// 1m 以内にいると測れた相手（と仲間）にだけ送る、自分のニックネームと AL!VE の名前
+    case intro(nickname: String, name: String)
+    /// 離れた（またはグループがいっぱいになった）ので、名前を消してほしい
+    case away
+    /// 名前をタップした（つながりたい）
+    case request
+    /// タップを取り消した・待つのをやめた
+    case cancelRequest
+    /// お互いにタップしたので、仲間にした
+    case accept
+    /// accept を受けたが、仲間になれなかった（ほかの人とつながった後だった）
+    case reject
     /// 自分が知っている仲間の一覧（仲間の仲間も仲間になる）
     case members([String])
     case status(FlockStatus)
@@ -101,8 +116,23 @@ public struct FlockMember: Equatable, Sendable {
 public enum Flock {
     /// 予定を配ってから、あくびまでに最低限あける時間（届くまでの余裕）
     public static let leadMs: Ms = 800
-    /// すぐそばとみなす距離（m）。仮の値（ユーザが決定）。実機で調整する
-    public static let nearDistance: Float = 0.30
+    /// この距離（m）以内に入った相手にだけ、名前を送って浮かべてもらう（ユーザが決定）
+    public static let introDistance: Float = 1.0
+    /// この距離（m）より離れたら、名前を消してもらう（境目でちらつかないよう、少し広め）
+    public static let awayDistance: Float = 1.3
+    /// グループの人数の上限（自分を含む。ユーザが決定）
+    public static let maxGroup = 4
+    /// 一度に浮かべる名前の数（近い順。ユーザが決定）
+    public static let maxBubbles = 4
+    /// タップしてから相手を待つ時間（ユーザが決定）
+    public static let requestMs: Ms = 30_000
+    /// ニックネームと AL!VE の名前の長さの上限（ユーザが決定）
+    public static let nameLimit = 8
+
+    /// 浮かべる名前を、上限の長さで切る（上限より前に登録した長い名前のため）
+    public static func short(_ name: String) -> String {
+        name.count > nameLimit ? String(name.prefix(nameLimit)) + "…" : name
+    }
 
     /// リーダー（眠る時刻を決める端末）。いちばん小さい ID
     public static func leader(of ids: [String]) -> String? { ids.min() }

@@ -20,8 +20,10 @@ final class AliveEngine {
     private(set) var alive = AliveState(now: nowMs())
     /// センサーが使えるか（nil = 確認前）
     private(set) var sensorAvailable: Bool?
-    /// みんなで作業しているときの知らせ（「『名前』が起きたようだ…」）。seq が変わるたびに画面に出す
+    /// みんなで作業しているときの知らせ（「ニックネームの『名前』が起きたようだ…」）。seq が変わるたびに画面に出す
     private(set) var groupNotice: GroupNotice?
+    /// 増えたら、設定画面・今日の睡眠画面を閉じる（RootView）
+    private(set) var closePanelsSeq = 0
 
     let app: AppStore
     let motion: MotionService
@@ -51,6 +53,10 @@ final class AliveEngine {
     @ObservationIgnored private var peerStatus: [String: FlockStatus] = [:]
     /// 最後に仲間へ送った自分の様子（変わったときだけ送る）
     @ObservationIgnored private var sentStatus: FlockStatus?
+    /// 最後に様子・予定を送り直した時刻（行き違いで届かなかったときのため、ときどき送り直す）
+    @ObservationIgnored private var lastHeartbeatAt: Ms = 0
+    /// 予定を作れなかった理由（開発中のログで、変わったときだけ出す）
+    @ObservationIgnored private var lastNoPlanReason = ""
     /// リーダーとして配った予定（自分の時計）
     @ObservationIgnored private var leaderPlan: FlockPlan?
     /// 自分が従っている予定と、その時刻にあくびする・眠るタイマー
@@ -61,6 +67,8 @@ final class AliveEngine {
     @ObservationIgnored private var lastNoticeAt: Ms = -.infinity
     /// 知らせを出し続ける時間と、続けて届いた知らせを1つにまとめる時間
     static let noticeSeconds: Double = 3
+    /// 様子・予定を送り直す間隔
+    private static let heartbeatMs: Ms = 3000
     private static let noticeMergeMs: Ms = 3000
     private static let selfWakeQuietMs: Ms = 2000
 
@@ -81,7 +89,7 @@ final class AliveEngine {
         app.onSettingsChanged = { [weak self] s in self?.apply(settings: s) }
         voice.onHeard = { [weak self] text in self?.heard(text) }
         voice.setHints(Self.hints(for: app.callName))
-        group.myName = app.callName.display
+        group.setProfile(nickname: app.nickname, name: app.callName.display)
         group.onMemberAdded = { [weak self] id in self?.memberAdded(id) }
         group.onMemberRemoved = { [weak self] id, removal in self?.memberRemoved(id, removal) }
         group.onMessage = { [weak self] id, message in self?.received(message, from: id) }
@@ -105,7 +113,42 @@ final class AliveEngine {
         voice.setWanted(true)
         // スタート画面の間は、揺らしたり時間が経ったりしても反応しない（名前の登録に集中してもらう）
         if app.onboarded { startLiving() }
+        #if DEBUG
+        // 開発中だけ：起動オプション -groupAutoJoin YES で、距離を確かめずに探し始める（シミュレータ2台で試すため）
+        if app.onboarded, UserDefaults.standard.bool(forKey: "groupAutoJoin") {
+            if app.nickname.isEmpty { setNickname("テスト") }
+            group.skipDistance = true
+            setGroupSearching(true)
+        }
+        installDebugHooks()
+        #endif
     }
+
+    #if DEBUG
+    /// 開発中だけ：Mac から合図を送って、持ち上げた・名前を呼んだ・置いたことにする（シミュレータで試すため）。
+    ///   xcrun simctl spawn <端末> notifyutil -p alive.debug.lift   （.call / .place）
+    ///   alive.debug.tapall で、浮かんでいる名前を全部タップしたことにする
+    private func installDebugHooks() {
+        let center = CFNotificationCenterGetDarwinNotifyCenter()
+        for name in ["lift", "call", "place", "tapall"] {
+            CFNotificationCenterAddObserver(center, Unmanaged.passUnretained(self).toOpaque(), { _, observer, name, _, _ in
+                guard let observer, let name = name?.rawValue as String? else { return }
+                let engine = Unmanaged<AliveEngine>.fromOpaque(observer).takeUnretainedValue()
+                Task { @MainActor in engine.debugHook(name) }
+            }, "alive.debug.\(name)" as CFString, nil, .deliverImmediately)
+        }
+    }
+
+    private func debugHook(_ name: String) {
+        switch name {
+        case "alive.debug.lift": dispatch(.motion(.lift))
+        case "alive.debug.call": dispatch(.calledByName)
+        case "alive.debug.place": dispatch(.motion(.placed))
+        case "alive.debug.tapall": for b in group.bubbles { tapBubble(b.id) }
+        default: break
+        }
+    }
+    #endif
 
     /// センサーと TICK を動かし始める（スタート画面を終えてから）
     private func startLiving() {
@@ -124,9 +167,9 @@ final class AliveEngine {
     // MARK: 名前
 
     /// スタート画面で呼び名を決めた
-    func register(callName: CallName) {
+    func register(callName: CallName, nickname: String) {
         let first = !app.onboarded
-        app.completeOnboarding(callName: callName)
+        app.completeOnboarding(callName: callName, nickname: nickname)
         if first {
             // スタート画面の間は止まっていたので、ここから過ごし始める（タイムラインの記録もここから）
             let now = nowMs()
@@ -137,7 +180,7 @@ final class AliveEngine {
         }
         nameMatcher = NameMatcher(reading: NameReading.romaji(callName.spoken))
         voice.setHints(Self.hints(for: callName))
-        group.myName = callName.display
+        group.setProfile(nickname: nickname, name: callName.display)
     }
 
     /// 聞き取りのヒントには読み方だけを渡す。表示の名前（漢字など）を渡すと、その表記で文字にされやすくなり、
@@ -289,7 +332,17 @@ final class AliveEngine {
             group.send(.woke(name: app.callName.display))
         }
         sendStatusIfChanged()
-        if event == .tick { leaderStep(now: now) }
+        if event == .tick {
+            // つながった直後は、相手がまだこちらを仲間に数えておらず、様子・予定が捨てられることがある。
+            // 置いたままだと様子が変わらず送り直されないので、ときどき送り直す
+            if now - lastHeartbeatAt >= Self.heartbeatMs {
+                lastHeartbeatAt = now
+                sentStatus = nil
+                sendStatusIfChanged()
+                if let lp = leaderPlan, now < lp.sleepAt { group.send(.plan(lp)) }
+            }
+            leaderStep(now: now)
+        }
     }
 
     /// 仲間も起こす起こし方（持ち上げる・回す・名前を呼ぶ）
@@ -307,10 +360,26 @@ final class AliveEngine {
         group.send(.status(st))
     }
 
-    /// 設定画面の「近くの AL!VE を探す」
-    func setGroupSearching(_ on: Bool) {
+    /// 設定画面の「近くの AL!VE を探す」。ニックネームがまだ無ければ ON にしない（false を返す）。
+    /// ON にしたら設定画面を閉じて、顔のまわりに浮かぶ名前を見てもらう
+    @discardableResult
+    func setGroupSearching(_ on: Bool) -> Bool {
+        if on, app.nickname.isEmpty { return false }
         group.setSearching(on)
         updateSearching()
+        if on { closePanelsSeq += 1 }
+        return true
+    }
+
+    /// 設定画面でニックネームを変えた
+    func setNickname(_ nickname: String) {
+        app.setNickname(nickname)
+        group.setProfile(nickname: nickname, name: app.callName.display)
+    }
+
+    /// 浮かんでいる名前をタップした
+    func tapBubble(_ id: String) {
+        group.tap(id)
     }
 
     /// トグルが ON で、まだ仲間がいない間は「探している」（起きたまま何にも反応せず、輪が回る）
@@ -320,6 +389,7 @@ final class AliveEngine {
     }
 
     private func memberAdded(_ id: String) {
+        debugLog("member + \(id) -> \(group.members)")
         if !alive.inGroup { dispatch(.group(.joined)) }
         updateSearching()
         // 輪が絡み合って鎖になり、喜ぶ
@@ -332,8 +402,7 @@ final class AliveEngine {
     private func memberRemoved(_ id: String, _ removal: GroupService.Removal) {
         let status = peerStatus.removeValue(forKey: id)
         if removal != .selfStopped, status?.isAsleep == true {
-            let name = group.names[id] ?? CallName.standard.display
-            alarm(notice: "『\(name)』がいなくなった…")
+            alarm(notice: notice(id, name: group.names[id] ?? CallName.standard.display, "いなくなった…"))
         }
         if group.members.isEmpty {
             cancelMyPlan()
@@ -359,21 +428,29 @@ final class AliveEngine {
         case .cancelPlan(let planID):
             if myPlanID == planID { cancelMyPlan() }
         case .woke(let name):
-            alarm(notice: "『\(name)』が起きたようだ…")
+            alarm(notice: notice(id, name: name, "起きたようだ…"))
         default:
             break
         }
     }
 
     /// 仲間が起こされた・抜けた：飛び起きて、知らせを出す
-    private func alarm(notice text: String) {
+    private func alarm(notice: GroupNotice) {
         guard alive.inGroup else { return }
         dispatch(.group(.alarm))
         let now = nowMs()
         // 同じ呼びかけで自分も起きたなら、知らせは出さない。続けて届いた知らせは1つにまとめる
         guard now - selfWokeAt >= Self.selfWakeQuietMs, now - lastNoticeAt >= Self.noticeMergeMs else { return }
         lastNoticeAt = now
-        groupNotice = GroupNotice(text: text, seq: (groupNotice?.seq ?? 0) + 1)
+        var next = notice
+        next.seq = (groupNotice?.seq ?? 0) + 1
+        groupNotice = next
+    }
+
+    /// 知らせ。同じ名前の AL!VE がいても分かるよう、ニックネームを添える（「テストの『AL!VE』が起きたようだ…」）
+    private func notice(_ id: String, name: String, _ predicate: String) -> GroupNotice {
+        let nick = group.nicknames[id] ?? ""
+        return GroupNotice(owner: nick.isEmpty ? nil : "\(nick)の", name: "『\(name)』が", predicate: predicate)
     }
 
     /// リーダー（いちばん小さい ID）なら、全員の様子から予定を作って配る。眠れなくなったら取り消す
@@ -391,13 +468,25 @@ final class AliveEngine {
             members.append(FlockMember(id: id, status: st.shifted(by: group.toLocal(0, from: id))))
         }
         let plan = known ? Flock.plan(members: members, now: now, timings: AliveConfig.timings) : nil
+        #if DEBUG
+        if plan == nil {
+            let reason = known
+                ? "no plan: " + members.map { "\($0.id):\($0.status.stage.rawValue):still=\($0.status.stillSince != nil)" }.joined(separator: " ")
+                : "no plan: status unknown for \(group.members.filter { peerStatus[$0] == nil })"
+            if reason != lastNoPlanReason { lastNoPlanReason = reason; debugLog(reason) }
+        } else {
+            lastNoPlanReason = ""
+        }
+        #endif
         if let plan {
             guard plan.id != leaderPlan?.id else { return }
             leaderPlan = plan
+            debugLog("leader plan \(plan.id) drowse+\(Int(plan.drowseAt - now)) sleep+\(Int(plan.sleepAt - now))")
             group.send(.plan(plan))
             follow(plan)
         } else if let lp = leaderPlan {
             if now < lp.sleepAt {
+                debugLog("leader cancel \(lp.id) members=\(members.map { "\($0.id):\($0.status.stage.rawValue):\($0.status.stillSince != nil)" })")
                 group.send(.cancelPlan(id: lp.id))
                 if myPlanID == lp.id { cancelMyPlan() }
             }
@@ -411,6 +500,7 @@ final class AliveEngine {
         cancelMyPlan()
         myPlanID = p.id
         let now = nowMs()
+        debugLog("follow \(p.id) drowse+\(Int(p.drowseAt - now)) sleep+\(Int(p.sleepAt - now))")
         if p.drowseAt > now {
             planTasks.append(at(p.drowseAt) { [weak self] in self?.dispatch(.group(.drowse)) })
         }
@@ -418,6 +508,7 @@ final class AliveEngine {
             guard let self else { return }
             self.myPlanID = nil
             self.dispatch(.group(.sleep(epoch: p.epoch, deepAt: p.deepAt)))
+            self.debugLog("sleep signal -> \(self.alive.sleep.rawValue)")
         })
     }
 
@@ -431,7 +522,14 @@ final class AliveEngine {
         }
     }
 
+    private func debugLog(_ text: String) {
+        #if DEBUG
+        print("[group] \(group.myID) \(text)")
+        #endif
+    }
+
     private func cancelMyPlan() {
+        if myPlanID != nil { debugLog("cancel my plan \(myPlanID!)") }
         for t in planTasks { t.cancel() }
         planTasks = []
         myPlanID = nil
@@ -439,7 +537,15 @@ final class AliveEngine {
 }
 
 /// みんなで作業しているときの知らせ
+/// みんなで作業しているときの知らせ。1行に収まらなければ、言葉の切れ目（「の」「が」の後）で折り返す
 struct GroupNotice: Equatable {
-    var text: String
-    var seq: Int
+    /// 「テストの」（ニックネームが分からなければ nil）
+    var owner: String?
+    /// 「『ポチ』が」
+    var name: String
+    /// 「起きたようだ…」
+    var predicate: String
+    var seq = 0
+
+    var text: String { (owner ?? "") + name + predicate }
 }
