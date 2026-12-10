@@ -12,37 +12,55 @@ final class FaceLookTests: XCTestCase {
     }
 
     func testRandomPicksEachPartAndBrowNoseMayBeAbsent() {
-        // 目・眉あり？・眉の種類・鼻あり？・鼻の種類・口 の順に使う
-        var look = FaceLook.random(seq([0.0, 0.1, 0.99, 0.2, 0.5, 0.99]))
-        XCTAssertEqual(look.eye, .capsule)
+        // 左の目・右の目・眉あり？・眉の種類・鼻あり？・鼻の種類・口 の順に使う
+        var look = FaceLook.random(seq([0.0, 0.999, 0.1, 0.99, 0.2, 0.5, 0.99]))
+        XCTAssertEqual(look.leftEye, .capsule)
+        XCTAssertEqual(look.rightEye, .figmaHeart)
         XCTAssertEqual(look.brow, .arc)
         XCTAssertEqual(look.nose, .triangle)
-        XCTAssertEqual(look.mouth, .robot)
+        XCTAssertEqual(look.mouth, .figmaHeart)
         // 「ない」を引いたら、種類は選ばない（乱数を使わない）
-        look = FaceLook.random(seq([0.999, 0.7, 0.7, 0.0]))
-        XCTAssertEqual(look.eye, .ring)
+        look = FaceLook.random(seq([0.53, 0.53, 0.7, 0.7, 0.0]))
+        XCTAssertEqual(look.leftEye, .figmaDot)
+        XCTAssertEqual(look.rightEye, .figmaDot)
         XCTAssertNil(look.brow)
         XCTAssertNil(look.nose)
         XCTAssertEqual(look.mouth, .normal)
     }
 
-    func testAllCombinationsAreReachable() {
-        XCTAssertEqual(EyeStyle.allCases.count, 10)
+    func testAllPartsAreReachable() {
+        XCTAssertEqual(EyeStyle.allCases.count, 19)
+        XCTAssertEqual(EyeStyle.allCases.filter(\.isFigma).count, 9)
         XCTAssertEqual(BrowStyle.allCases.count, 3)
         XCTAssertEqual(NoseStyle.allCases.count, 3)
-        XCTAssertEqual(MouthStyle.allCases.count, 5)
-        var seen = Set<String>()
-        for _ in 0..<5000 {
+        XCTAssertEqual(MouthStyle.allCases.count, 14)
+        XCTAssertEqual(MouthStyle.allCases.filter(\.isFigma).count, 9)
+        var left = Set<EyeStyle>(), right = Set<EyeStyle>(), mouths = Set<MouthStyle>()
+        var differentEyes = false
+        for _ in 0..<3000 {
             let l = FaceLook.random()
-            seen.insert("\(l.eye)|\(l.brow.map(\.rawValue) ?? "-")|\(l.nose.map(\.rawValue) ?? "-")|\(l.mouth)")
+            left.insert(l.leftEye)
+            right.insert(l.rightEye)
+            mouths.insert(l.mouth)
+            if l.leftEye != l.rightEye { differentEyes = true }
         }
-        XCTAssertGreaterThan(seen.count, 700) // 800通り
+        XCTAssertEqual(left.count, 19)
+        XCTAssertEqual(right.count, 19)
+        XCTAssertEqual(mouths.count, 14)
+        XCTAssertTrue(differentEyes)
     }
 
     func testCodableRoundTripKeepsAbsentParts() throws {
-        let look = FaceLook(eye: .cat, brow: nil, nose: .dot, mouth: .fang)
+        let look = FaceLook(leftEye: .cat, rightEye: .figmaPixel, brow: nil, nose: .dot, mouth: .figmaRing)
         let back = try JSONDecoder().decode(FaceLook.self, from: JSONEncoder().encode(look))
         XCTAssertEqual(back, look)
+    }
+
+    func testDecodesOldLookWithSameEyes() throws {
+        // 左右の目を別々に選ぶ前の版の保存データは、両目とも同じ目で引き継ぐ
+        let json = #"{"eye":"droopy","brow":"maro","mouth":"fang"}"#
+        let look = try JSONDecoder().decode(FaceLook.self, from: Data(json.utf8))
+        XCTAssertEqual(look, FaceLook(eye: .droopy, brow: .maro, nose: nil, mouth: .fang))
     }
 
     func testBrowFollowsExpression() {
