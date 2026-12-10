@@ -63,6 +63,59 @@ final class FaceLookTests: XCTestCase {
         XCTAssertEqual(look, FaceLook(eye: .droopy, brow: .maro, nose: nil, mouth: .fang))
     }
 
+    func testCandidatesAreMixedMatchedAndTemplate() {
+        XCTAssertEqual(FaceMotif.allCases.count, 23)
+        XCTAssertEqual(FaceAccessory.allCases.count, 16)
+        var accessories = Set<FaceAccessory>(), motifs = Set<FaceMotif>()
+        var withAccessory = [0, 0], differentEyes = false
+        let n = 4000
+        for _ in 0..<n {
+            let c = FaceLook.candidates()
+            XCTAssertEqual(c.count, 3)
+            // 1つ目・2つ目はテンプレ顔ではない。2つ目は左右の目がそろう
+            XCTAssertNil(c[0].motif)
+            XCTAssertNil(c[1].motif)
+            XCTAssertEqual(c[1].leftEye, c[1].rightEye)
+            if c[0].leftEye != c[0].rightEye { differentEyes = true }
+            for i in 0..<2 {
+                if let a = c[i].accessory { accessories.insert(a); withAccessory[i] += 1 }
+                // メガネのときは眉なし
+                if c[i].accessory?.hidesBrows == true { XCTAssertNil(c[i].brow) }
+                if let a = c[i].accessory { XCTAssertTrue(a.fits(leftEye: c[i].leftEye, rightEye: c[i].rightEye)) }
+            }
+            // 3つ目はテンプレ顔で、アクセサリーは付かない。目・口などはテンプレ顔のとおり
+            let t = c[2]
+            XCTAssertNotNil(t.motif)
+            XCTAssertNil(t.accessory)
+            if let m = t.motif { motifs.insert(m); XCTAssertEqual(t, m.look) }
+        }
+        XCTAssertTrue(differentEyes)
+        XCTAssertEqual(accessories.count, 16)
+        XCTAssertEqual(motifs.count, 23)
+        // アクセサリーは半々
+        for k in withAccessory { XCTAssertEqual(Double(k) / Double(n), 0.5, accuracy: 0.05) }
+    }
+
+    func testTemplateLooksAreTemplates() {
+        for m in FaceMotif.allCases {
+            XCTAssertEqual(m.look.motif, m)
+            XCTAssertNil(m.look.accessory)
+        }
+    }
+
+    func testCodableKeepsMotifAndAccessory() throws {
+        var look = FaceMotif.panda.look
+        XCTAssertEqual(try JSONDecoder().decode(FaceLook.self, from: JSONEncoder().encode(look)), look)
+        look = FaceLook(leftEye: .ring, rightEye: .cat, brow: .arc, nose: nil, mouth: .fang, accessory: .crown)
+        XCTAssertEqual(try JSONDecoder().decode(FaceLook.self, from: JSONEncoder().encode(look)), look)
+        // 前の版の保存データ（テンプレ顔・アクセサリーがない）はそのまま読める。知らない種類はなしにする
+        let json = #"{"leftEye":"cat","rightEye":"ring","mouth":"fang","motif":"dragon","accessory":"cape"}"#
+        let old = try JSONDecoder().decode(FaceLook.self, from: Data(json.utf8))
+        XCTAssertNil(old.motif)
+        XCTAssertNil(old.accessory)
+        XCTAssertEqual(old.leftEye, .cat)
+    }
+
     func testBrowFollowsExpression() {
         XCTAssertEqual(FaceDeriver.derive(emotion: .anger, sleep: .awake).brow, .angry)
         XCTAssertEqual(FaceDeriver.derive(emotion: .surprise, sleep: .awake).brow, .high)

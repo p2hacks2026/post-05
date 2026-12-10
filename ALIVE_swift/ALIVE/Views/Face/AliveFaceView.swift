@@ -167,6 +167,30 @@ struct AliveFaceView: View {
                         }
                     }
             }
+            // テンプレ顔の飾り（耳・模様など）とアクセサリー。目・口の後ろと前に置き、呼吸・跳ねる動きには一緒についていく。
+            // 目のまわりの飾り（メガネ・目のまわりの模様・骸骨の目の穴）は、目と同じだけずらす（まばたきでは縮めない）
+            .background {
+                ZStack {
+                    if FaceDecorView.has(look, .under) {
+                        FaceDecorView(look: look, layer: .under, width: width, asleep: spec.asleep)
+                    }
+                    if FaceDecorView.has(look, .eyesUnder) {
+                        FaceDecorView(look: look, layer: .eyesUnder, width: width, asleep: spec.asleep)
+                            .offset(x: eyeX, y: eyeY)
+                    }
+                }
+            }
+            .overlay {
+                ZStack {
+                    if FaceDecorView.has(look, .over) {
+                        FaceDecorView(look: look, layer: .over, width: width, asleep: spec.asleep)
+                    }
+                    if FaceDecorView.has(look, .eyesOver) {
+                        FaceDecorView(look: look, layer: .eyesOver, width: width, asleep: spec.asleep)
+                            .offset(x: eyeX, y: eyeY)
+                    }
+                }
+            }
             .scaleEffect(x: breatheX * pop * (1 - (stretch - 1) * 0.5), y: breathe * pop * stretch, anchor: .bottom)
             .rotationEffect(.degrees(tilt + idleTilt + idleRot + st.tilt + sleepLean * 10))
             .offset(x: shakeX + idleX + CGFloat(sleepLean) * width * 0.05, y: jumpY + idleY + breatheLift)
