@@ -6,6 +6,7 @@ import AliveCore
 /// 過去12時間の過ごし方を、時計の文字盤と同じ配置のドーナツで見せる（12時が真上、12時間で一周）。
 ///   - 起きている（眠そうなときも含む）: オレンジ
 ///   - 寝ている: 水色
+///   - みんなで寝ている（みんなで作業していて、仲間も全員寝ている）: 緑
 ///   - アプリを閉じている・記録が始まる前: グレー
 /// 起こした時刻には、輪の上にアイコンを付ける（持ち上げて起こした・名前を呼んで起こした）。
 /// 開いたときは、閉じている時間（グレー）を省いた表示で、中心に「『名前』が寝た時間」を出す。
@@ -13,6 +14,7 @@ import AliveCore
 /// 12時間どおりの表示になる（寝た時間の代わりに今の時刻「23:15」が出て、文字盤の数字と目盛りも出る）。もう一度で戻る。
 /// 画面を閉じたら、次に開いたときのために省いた表示へ戻しておく。
 /// 色の意味は凡例で示す（縦長の画面ではドーナツの下、横長の画面ではドーナツの横）。
+/// みんなで寝た時間があれば、凡例に緑を加え、その下に「みんなで集中した時間」の合計を出す（無ければどちらも出さない）。
 struct SleepTodayView: View {
     /// この画面が開いているか（RootView が渡す）
     var opened = false
@@ -27,8 +29,10 @@ struct SleepTodayView: View {
             let now = Date()
             let to = now.timeIntervalSince1970 * 1000
             let from = to - Self.window
+            let segments = app.sleepLog.timeline(from: from, to: to)
+            let together = segments.filter { $0.activity == .together }.reduce(0) { $0 + $1.duration }
             let chart = SleepDonutChart(
-                segments: app.sleepLog.timeline(from: from, to: to),
+                segments: segments,
                 wakes: app.sleepLog.wakes(from: from, to: to),
                 name: app.callName.display,
                 now: now,
@@ -42,12 +46,16 @@ struct SleepTodayView: View {
                 if geo.size.width > geo.size.height * 1.3 {
                     HStack(spacing: 24) {
                         chart
-                        SleepLegend(axis: .vertical, collapsed: collapsed)
+                        VStack(alignment: .leading, spacing: 18) {
+                            SleepLegend(axis: .vertical, collapsed: collapsed, together: together > 0)
+                            TogetherTotal(ms: together)
+                        }
                     }
                 } else {
                     VStack(spacing: 16) {
                         chart
-                        SleepLegend(axis: .horizontal, collapsed: collapsed)
+                        SleepLegend(axis: .horizontal, collapsed: collapsed, together: together > 0)
+                        TogetherTotal(ms: together)
                     }
                 }
             }
@@ -155,7 +163,8 @@ private struct SleepDonutChart: View, Animatable {
             .foregroundStyle(Palette.textDim)
             .multilineTextAlignment(.center)
 
-            Text(Self.duration(total(.asleep)))
+            // みんなで寝ていた時間も、寝た時間に入る
+            Text(Self.duration(total(.asleep) + total(.together)))
                 .font(.system(size: side * 0.093, weight: .bold, design: .rounded))
                 .foregroundStyle(Palette.sleepAsleep)
                 .lineLimit(1)
@@ -243,7 +252,9 @@ private struct SleepDonutChart: View, Animatable {
     /// 読み上げ用：過去12時間の合計
     private var accessibilitySummary: String {
         func text(_ a: SleepActivity) -> String { Self.duration(total(a)) }
-        return "過去12時間。\(name)が寝ていた時間 \(text(.asleep))、起きていた時間 \(text(.awake))、閉じていた時間 \(text(.closed))。"
+        let slept = Self.duration(total(.asleep) + total(.together))
+        let together = total(.together) > 0 ? "そのうちみんなで寝ていた時間 \(text(.together))、" : ""
+        return "過去12時間。\(name)が寝ていた時間 \(slept)、\(together)起きていた時間 \(text(.awake))、閉じていた時間 \(text(.closed))。"
             + (wakes.isEmpty ? "" : "持ち上げて起こした回数 \(wakes.filter { $0.cause == .lifted }.count)回。")
     }
 }
@@ -252,11 +263,26 @@ private struct SleepDonutChart: View, Animatable {
 private struct SleepLegend: View {
     let axis: Axis
     let collapsed: Bool
+    /// みんなで寝た時間があるか（無ければ緑の凡例は出さない）
+    var together = false
 
     var body: some View {
         Group {
             if axis == .horizontal {
-                HStack(spacing: 16) { items }
+                // 4つ並べて入らなければ、2つずつ2行にする
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 16) { items }
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 16) {
+                            item(.awake, symbol: "sun.max.fill", label: "起きている")
+                            item(.asleep, symbol: "moon.fill", label: "寝ている")
+                        }
+                        HStack(spacing: 16) {
+                            item(.together, symbol: "link", label: "みんなで寝ている")
+                            closedItem
+                        }
+                    }
+                }
             } else {
                 VStack(alignment: .leading, spacing: 14) { items }
             }
@@ -268,6 +294,13 @@ private struct SleepLegend: View {
     @ViewBuilder private var items: some View {
         item(.awake, symbol: "sun.max.fill", label: "起きている")
         item(.asleep, symbol: "moon.fill", label: "寝ている")
+        if together {
+            item(.together, symbol: "link", label: "みんなで寝ている")
+        }
+        closedItem
+    }
+
+    private var closedItem: some View {
         item(.closed, symbol: "power", label: "閉じている")
             .opacity(collapsed ? 0.35 : 1)
     }
@@ -292,7 +325,27 @@ enum SleepColors {
         switch a {
         case .awake: return Palette.sleepAwake
         case .asleep: return Palette.sleepAsleep
+        case .together: return Palette.sleepTogether
         case .closed: return Palette.sleepClosed
+        }
+    }
+}
+
+/// 「みんなで集中した時間 1時間20分」（輪に出ている12時間のうち、みんなで寝ていた時間）。0 なら出さない
+private struct TogetherTotal: View {
+    let ms: Ms
+
+    var body: some View {
+        if ms > 0 {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("みんなで集中した時間")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Palette.textDim)
+                Text(SleepDonutChart.duration(ms))
+                    .font(.system(size: 17, weight: .bold, design: .rounded))
+                    .foregroundStyle(Palette.sleepTogether)
+            }
+            .accessibilityElement(children: .combine)
         }
     }
 }

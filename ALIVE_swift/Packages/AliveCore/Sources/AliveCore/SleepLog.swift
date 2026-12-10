@@ -6,6 +6,8 @@ public enum SleepActivity: String, Codable, Sendable, CaseIterable {
     case awake
     /// 寝ている（浅い眠り・深い眠り）
     case asleep
+    /// みんなで作業していて、仲間も自分も全員が寝ている（みんなで集中している。仕様書にない）
+    case together
     /// アプリを閉じている（記録が始まる前の時間もこれとして扱う）
     case closed
 }
@@ -64,9 +66,16 @@ public struct SleepLog: Codable, Equatable, Sendable {
 
     public init() {}
 
-    public static func activity(of s: AliveState) -> SleepActivity {
+    /// - together: 仲間がいて、仲間も全員寝ている（自分が寝ていれば「みんなで寝ている」にする）
+    public static func activity(of s: AliveState, together: Bool = false) -> SleepActivity {
         if s.suspended { return .closed }
-        return s.isAsleep ? .asleep : .awake
+        guard s.isAsleep else { return .awake }
+        return together && s.inGroup ? .together : .asleep
+    }
+
+    /// 寝ていた時間に数える過ごし方か（みんなで寝ていた時間も、寝ていた時間に入る）
+    public static func isSleep(_ a: SleepActivity) -> Bool {
+        a == .asleep || a == .together
     }
 
     /// 寝ている AL!VE がこの出来事で起きたら、グラフにアイコンを付けるか（付けるならその種類）
@@ -79,13 +88,13 @@ public struct SleepLog: Codable, Equatable, Sendable {
     }
 
     /// アプリを開いた（起動した）とき。前回の区間は lastSeen で終わり、そこから今までは閉じていた
-    public mutating func open(state: AliveState, now: Ms) {
+    public mutating func open(state: AliveState, together: Bool = false, now: Ms) {
         if let cur = current {
             let end = Swift.max(currentStart, Swift.min(lastSeen, now))
             append(ActivitySegment(cur, currentStart, end))
             append(ActivitySegment(.closed, end, now))
         }
-        current = Self.activity(of: state)
+        current = Self.activity(of: state, together: together)
         currentStart = now
         lastSeen = now
         prune(now: now)
@@ -93,7 +102,8 @@ public struct SleepLog: Codable, Equatable, Sendable {
 
     /// 状態遷移のたび。過ごし方が変わったか、起こされたら true（保存のきっかけにする）
     @discardableResult
-    public mutating func record(prev: AliveState, event: AliveEvent, next: AliveState, now: Ms) -> Bool {
+    public mutating func record(prev: AliveState, event: AliveEvent, next: AliveState, together: Bool = false,
+                                now: Ms) -> Bool {
         lastSeen = Swift.max(lastSeen, now)
         var changed = false
 
@@ -102,7 +112,23 @@ public struct SleepLog: Codable, Equatable, Sendable {
             changed = true
         }
 
-        let a = Self.activity(of: next)
+        if switchTo(Self.activity(of: next, together: together), now: now) { changed = true }
+        if changed { prune(now: now) }
+        return changed
+    }
+
+    /// 状態遷移なしに過ごし方が変わったとき（仲間が寝た・起きた・加わった・抜けた）。変わったら true
+    @discardableResult
+    public mutating func refresh(state: AliveState, together: Bool, now: Ms) -> Bool {
+        lastSeen = Swift.max(lastSeen, now)
+        let changed = switchTo(Self.activity(of: state, together: together), now: now)
+        if changed { prune(now: now) }
+        return changed
+    }
+
+    /// 過ごし方を a にする。変わったら true
+    private mutating func switchTo(_ a: SleepActivity, now: Ms) -> Bool {
+        var changed = false
         if let cur = current {
             if a != cur {
                 append(ActivitySegment(cur, currentStart, now))
@@ -115,7 +141,6 @@ public struct SleepLog: Codable, Equatable, Sendable {
             currentStart = now
             changed = true
         }
-        if changed { prune(now: now) }
         return changed
     }
 
