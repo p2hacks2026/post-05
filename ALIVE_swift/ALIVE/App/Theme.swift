@@ -16,6 +16,8 @@ enum Palette {
     static let confusion = Color(hex: 0xC9A0FF)
     static let zzz = Color(hex: 0x6F7B95)
     static let relief = Color(hex: 0xBFE8D6)
+    /// 仲間を探している間の輪（つながったら joy の緑の鎖になる）
+    static let linkSearching = Color(hex: 0x74C99A)
     // 今日の睡眠画面のドーナツ
     static let sleepAwake = Color(hex: 0xFFA552) // 起きている：オレンジ
     static let sleepAsleep = Color(hex: 0x8FD3FF) // 寝ている：水色

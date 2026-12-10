@@ -20,9 +20,10 @@ AL!VE がスマホの中で眠ることで、ユーザがスマホを触らず�
 | 寝息・いびき・寝返り | 浅い眠りは寝息、深い眠りはいびきとよだれ。音と顔の呼吸を同じ周期で動かす |
 | 表情パーツ | 最初の起動時に、目19種類（左右は別々に選ぶ）・口14種類・眉と鼻（ある／なし）からランダムに顔が決まる。目・口のうち9種類ずつは、チームの Figma「片目・口まとめ」の部品。目と口の配置は白銀比（目と目の間隔 : 目から口まで ＝ √2 : 1、Figma の顔の見本と同じ） |
 | 今日の睡眠画面 | 下からスワイプで開く。過去12時間を、起きている・寝ている・閉じているの3色のドーナツで見せ、起こした時刻にアイコンを付ける |
-| 設定画面 | 上からスワイプで開く。鳴き声・寝息・いびきと、振動の ON / OFF |
+| 設定画面 | 上からスワイプで開く。鳴き声・寝息・いびきと、振動の ON / OFF。「近くの AL!VE を探す」 |
+| みんなで作業 | 「近くの AL!VE を探す」を ON にすると、AL!VE は起きたまま顔の横で2つの輪を回し、きょろきょろと仲間を探す（この間は何にも反応しない）。ON にした iPhone どうしを30cm以内に並べると、輪が絡み合って鎖になり、喜んでつながる。全員が机に置くとそろって眠り（寝息の周期・深い眠りに移る時刻も同じ）、誰かが起こす・抜けると全員が飛び起きて「『名前』が起きたようだ…」と出る |
 
-聞き取りはすべて端末の中で行い、音声や記録を外部に送りません。
+聞き取りはすべて端末の中で行い、音声や記録を外部に送りません。みんなで作業する機能も、近くの iPhone どうしで直接やりとりし、サーバは使いません。
 
 ---
 
@@ -44,12 +45,13 @@ ALIVE_swift/
       SleepLog.swift          過ごし方（起きている・寝ている・閉じている）と起こされた時刻の記録
       SleepDonut.swift        今日の睡眠画面のドーナツの並べ方（閉じた時間を縮める計算）
       CallName.swift          呼び名と、聞こえた言葉に名前が含まれるかの判定（読み＝ローマ字で比べる）
+      Flock.swift             みんなで作業：送り合うメッセージ、そろって眠る予定の決め方、時計のずれの測り方
     Tests/AliveCoreTests/     単体テスト（XCTest）
   ALIVE/                      iOS アプリ層
     App/ALIVEApp.swift        エントリポイント
     App/Theme.swift           色
     Stores/AppStore.swift     保存する設定・名前・顔の見た目・睡眠の記録（JSON ファイル）
-    Stores/AliveEngine.swift  dispatch・TICK・効果の実行・前面/背面の切り替え
+    Stores/AliveEngine.swift  dispatch・TICK・効果の実行・前面/背面の切り替え・みんなで作業（予定を配る・飛び起きる）
     Services/                 端末機能
       MotionService.swift     Core Motion（判定と物理で CMMotionManager を共有）
       HapticsService.swift    Core Haptics（強さ・鋭さ・持続を設計）
@@ -57,14 +59,15 @@ ALIVE_swift/
       SleepSoundService.swift 寝息・いびきのくり返し再生（顔の呼吸と同じ周期）
       VoiceService.swift      名前の聞き取り（SpeechAnalyzer。前面にある間はマイクを開き、声がした区間だけ文字にする）
       NameReading.swift       日本語 → 読み（ローマ字）。漢字・かなの表記ゆれをそろえる
+      GroupService.swift      みんなで作業の通信（MultipeerConnectivity でつながり、UWB の Nearby Interaction で距離を測る）
       SelfMotionGuard.swift   自分の振動・音での誤検知防止／自動ロック抑止
     Physics/BodyPhysics.swift CADisplayLink で毎フレーム身体を動かす
-    Views/Face/               顔（AliveFaceView）・目・口・眉と鼻・感情記号。FigmaParts*.swift は Figma の部品（FigmaPartsData.swift は Figma から自動生成）
+    Views/Face/               顔（AliveFaceView）・目・口・眉と鼻・感情記号・仲間を探す輪と鎖（LinkRingsView）。FigmaParts*.swift は Figma の部品（FigmaPartsData.swift は Figma から自動生成）
     Views/RootView.swift      画面遷移（スワイプで設定画面・今日の睡眠画面を重ねる。向きは顔に合わせる）
     Views/Screens/            スタート画面・基本画面・設定画面・今日の睡眠画面・起こした時刻のアイコン
     Resources/Sounds/         鳴き声・寝息・いびきの WAV
     Assets.xcassets/          アプリのアイコン
-    Info.plist                自動で作る Info.plist に足す項目（暗号化の申告）
+    Info.plist                自動で作る Info.plist に足す項目（暗号化の申告、Bonjour のサービス名）
 ```
 
 **状態遷移の流れ：**
@@ -130,11 +133,12 @@ develop・main への PR では、GitHub Actions（`.github/workflows/ci.yml`）
 - SpeechAnalyzer が、マイクの許可のほかに音声認識の許可も求めるか
 - マイクを開いたままでの電池の減り方（Xcode の Energy ゲージ）
 - 回した画面（横向き・逆さ）の上で、設定画面のトグルが押せるか
+- みんなで作業：30cm で仲間になるか（`Flock.nearDistance`）、そろって眠る・飛び起きるか、離したときに切れないか。UWB は実機でしか動かないので2台以上で確かめる（シミュレータでは、開発中のビルドの設定画面にある「距離を確かめずにつなぐ」を ON にする）
 
 ### 仕様書にあって未実装のもの
 - 起動直後の状態（インタラクション52・53、状態遷移図の「0. 起動直後」）。作るかどうかをチームで確認中
 - テスト項目（仕様書のシートがまだ空）
-- 添い寝機能（2台の AL!VE を並べて一緒に眠る）
+- 添い寝機能（2台の AL!VE を並べて寄り添って眠る）。机に並べた iPhone どうしの左右が分からない（UWB でも分かるのは距離だけ）ため、代わりに「みんなで作業」を作った
 
 ### 仕様書と違う形で作ったもの・仕様書にない演出（チームで確認）
 - 眉と鼻は「ある／ない」もランダム。Figma の部品の顔（目と口だけ）にも眉・鼻が付くことがある
@@ -145,3 +149,4 @@ develop・main への PR では、GitHub Actions（`.github/workflows/ci.yml`）
 - 画面を開くと AL!VE が押されてずれ、画面を見つめる。画面は揺れながら出てくる
 - 深い眠りでは、口の端からよだれを垂らす（この口だけは口の種類によらず全員同じ）
 - 今日の睡眠画面は、閉じている時間を省いた表示から始まり、中心に寝た時間（12時間の表示では今の時刻）を出す
+- みんなで作業（仕様書の添い寝の代わり）。設定画面のトグルで始める。つながっている間は、ゆりかご・なでると眠る、は効かず、全員がそろってから眠る

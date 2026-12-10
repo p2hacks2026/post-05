@@ -26,6 +26,8 @@ struct AliveFaceView: View {
     var onStroke: (() -> Void)?
     /// 寝ているときの寝息・いびきの周期（音と同じ周期で、呼吸・いびきの口・Zzz を動かす）
     var sleepRhythm: SleepRhythm?
+    /// 仲間を探している（顔の右上で輪が回り、きょろきょろする）
+    var searching = false
 
     @Environment(AliveEngine.self) private var engine
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -63,6 +65,8 @@ struct AliveFaceView: View {
     /// 寝返り：-1 左へ・0 まっすぐ・1 右へ
     @State private var sleepLean: Double = 0
     /// なでている指の、前回の位置と、まだ数えていない動いた距離
+    /// 仲間を探しているときの視線（設定画面に押されていても動かす）
+    @State private var searchGaze: CGSize = .zero
     @State private var strokeLast: CGPoint?
     @State private var strokeTravel: CGFloat = 0
     /// この指の動きが、なでるかどうか（nil: まだ決めていない / false: 画面を開閉する向きなので数えない）
@@ -74,7 +78,9 @@ struct AliveFaceView: View {
     /// このときは目を見開いて瞳を画面へ寄せ、口を O の字に開き、眉を上げ、顔のパーツごと画面のほうへ寄せて見つめる
     private var interested: Bool { canStare && abs(peek.amount) > 0.35 }
     /// 起きていて、ほかの感情を出していない（画面が出てきたら見つめる）
-    private var canStare: Bool { !spec.asleep && [.normal, .groggy, .drowsy].contains(spec.mood) }
+    private var canStare: Bool { !spec.asleep && !searching && [.normal, .groggy, .drowsy].contains(spec.mood) }
+    /// 輪の記号を出すか（探している間と、つながって喜んでいる間）
+    private var showLink: Bool { searching || spec.mood == .linked }
     private var physicsOn: Bool { physicsEnabled && !reduceMotion && onScreen }
 
     var body: some View {
@@ -109,8 +115,8 @@ struct AliveFaceView: View {
         // 目玉の慣性は画面座標で計算しているので、顔の向きの座標に直す
         let inertiaX = CGFloat(o.eyeX * cos(th) + o.eyeY * sin(th))
         let inertiaY = CGFloat(-o.eyeX * sin(th) + o.eyeY * cos(th))
-        let eyeX: CGFloat = gaze.width * (1 - pushed) + lookX + inertiaX
-        let eyeY: CGFloat = gaze.height * (1 - pushed) + lookY + inertiaY
+        let eyeX: CGFloat = gaze.width * (1 - pushed) + searchGaze.width + lookX + inertiaX
+        let eyeY: CGFloat = gaze.height * (1 - pushed) + searchGaze.height + lookY + inertiaY
         // 押されてずれる量（見つめるときは、さらに横へずれて少し離れる）
         let shiftX: CGFloat = peek.amount * peek.shift * pd.dx + st.sideX
         let shiftY: CGFloat = peek.amount * peek.shift * pd.dy + st.sideY
@@ -174,6 +180,17 @@ struct AliveFaceView: View {
                 .padding(.trailing, width * 0.08)
                 .offset(y: -width * 0.06)
         }
+        .overlay(alignment: .topTrailing) {
+            // 仲間を探している間は輪が回り、つながったら輪が絡み合って鎖になる（「!」と同じ場所）
+            ZStack {
+                if showLink {
+                    LinkRingsView(linked: spec.mood == .linked, size: width * 0.26, bg: bg)
+                        .transition(.opacity.combined(with: .scale(scale: 0.6)))
+                }
+            }
+            .offset(x: width * 0.02, y: -width * 0.13)
+            .animation(.easeOut(duration: 0.45), value: showLink)
+        }
         // 2. 起き直り（横向きの縮小）
         .scaleEffect(sideScale)
         // 2. 押されてずれる（顔の座標。少し遅れてばねでついてくる）
@@ -233,8 +250,9 @@ struct AliveFaceView: View {
             withAnimation(.spring(response: 0.4, dampingFraction: 0.55)) { tilt = spec.tiltDeg }
         }
         .task(id: spec.lively) { await blinkLoop() }
-        .task(id: "\(spec.lively)|\(reduceMotion)|\(interested)") { await gazeLoop() }
-        .task(id: "\(spec.lively)|\(spec.mood == .normal)|\(reduceMotion)|\(interested)") { await idleLoop() }
+        .task(id: "\(spec.lively)|\(reduceMotion)|\(interested)|\(searching)") { await gazeLoop() }
+        .task(id: "\(spec.lively)|\(spec.mood == .normal)|\(reduceMotion)|\(interested)|\(searching)") { await idleLoop() }
+        .task(id: searching) { await searchLoop() }
         // 寝息・いびき。いびきが止まったときだけやり直す（寝息 → いびきは、ループの中で切り替える）
         .onChange(of: sleepRhythm, initial: true) { _, r in liveRhythm = r }
         .task(id: "\(spec.asleep)|\(reduceMotion)|\(sleepRhythm == nil)|\(sleepRhythm?.quietUntil ?? 0)") {
@@ -353,7 +371,7 @@ struct AliveFaceView: View {
     // MARK: 視線（ときどきキョロッと動く）
 
     private func gazeLoop() async {
-        guard spec.lively, !reduceMotion, !interested else {
+        guard spec.lively, !reduceMotion, !interested, !searching else {
             withAnimation(.easeOut(duration: 0.3)) { gaze = .zero }
             return
         }
@@ -380,7 +398,7 @@ struct AliveFaceView: View {
     // MARK: 待機中のしぐさ（4〜10秒に1回。インタラクション 23 の待機の動きを広げたもの）
 
     private func idleLoop() async {
-        guard spec.lively, spec.mood == .normal, !reduceMotion, !interested else {
+        guard spec.lively, spec.mood == .normal, !reduceMotion, !interested, !searching else {
             withAnimation(.easeOut(duration: 0.3)) {
                 idleX = 0
                 idleY = 0
@@ -433,6 +451,33 @@ struct AliveFaceView: View {
                 await blinkOnce()
                 if !(await pause(ms: 110)) { return }
                 await blinkOnce()
+            }
+        }
+    }
+
+    // MARK: 仲間を探す（大きめにきょろきょろ：左を見て止まり、右を見て止まる。体ごとずれて傾く）
+
+    private func searchLoop() async {
+        guard searching else {
+            withAnimation(.easeOut(duration: 0.4)) {
+                searchGaze = .zero
+                idleX = 0
+                idleRot = 0
+            }
+            return
+        }
+        // 目を覚ますのを待ってから探し始める
+        if !(await pause(ms: 600)) { return }
+        while !Task.isCancelled {
+            for d in [-1.0, 1.0] {
+                withAnimation(.easeInOut(duration: 0.45)) {
+                    searchGaze = CGSize(width: d * eyeSize * 0.32, height: -eyeSize * 0.03)
+                }
+                withAnimation(.spring(response: 0.55, dampingFraction: 0.7).delay(0.06)) {
+                    idleX = CGFloat(d) * width * 0.085
+                    idleRot = d * 8
+                }
+                if !(await pause(ms: 1600)) { return }
             }
         }
     }

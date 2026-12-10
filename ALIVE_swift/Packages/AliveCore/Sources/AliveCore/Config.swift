@@ -104,6 +104,7 @@ public func emotionDurationMs(_ e: Emotion) -> Ms {
     case .content: return 1600
     case .squeeze: return 1400
     case .mouthShut: return 1200
+    case .linked: return 2200
     case .neutral: return 0
     }
 }

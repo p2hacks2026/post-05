@@ -32,6 +32,8 @@ public enum FaceTone: String, Sendable {
 public enum FaceMood: String, Sendable {
     case surprise, anger, joy, confusion, question, sleepTalk, dizzy, yawn, relief
     case content, squeeze, mouthShut
+    /// 仲間とつながった
+    case linked
     case deepSleep, lightSleep, drowsy, groggy, normal
 
     public var label: String {
@@ -48,6 +50,7 @@ public enum FaceMood: String, Sendable {
         case .content: return "なでられて嬉しい"
         case .squeeze: return "目をぎゅっと閉じる"
         case .mouthShut: return "口を閉じる"
+        case .linked: return "仲間とつながった"
         case .deepSleep: return "深い睡眠"
         case .lightSleep: return "浅い睡眠"
         case .drowsy: return "眠気"
@@ -73,7 +76,7 @@ public struct FaceSpec: Equatable, Sendable {
         switch mood {
         case .surprise, .mouthShut: return .high
         case .anger: return .angry
-        case .joy, .relief, .content: return .raised
+        case .joy, .relief, .content, .linked: return .raised
         case .confusion, .dizzy: return .worried
         case .question: return .quizzical
         case .squeeze: return .squeezed
@@ -114,6 +117,8 @@ public enum FaceDeriver {
             if sleep == .drowsy { return spec(.closed, .flat, nil, .zzz, .squeeze, lively: false) }
             return spec(.squeeze, .shut, nil, .text, .squeeze, lively: false)
         case .mouthShut: return spec(.wide, .shut, nil, .text, .mouthShut, lively: false)
+        // 記号は顔の側（アプリ）が、輪が絡み合った鎖として描く
+        case .linked: return spec(.happy, .big, nil, .joy, .linked, lively: false)
         case .neutral: break
         }
 
