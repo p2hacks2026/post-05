@@ -5,11 +5,14 @@ import AliveCore
 ///
 ///   1. 「静かな場所ですか？」→ ✓（この間に、日本語の認識モデルを裏で用意しておく）
 ///   2. ユーザのニックネームを入力する（みんなで作業するときに、近くの人の画面に浮かぶ。仕様書にない手順）
-///   3. 眠っている AL!VE が登場し、名前を入力する（最初は「AL!VE」）
-///   4. 読み方を確かめる（名前から推測した読み方が入っている。間違っていれば直す）
-///   5. マイクの許可を求める
-///   6. 「『◯◯』と呼んで起こしましょう」：読み方で聞き分け、合えば AL!VE がゆっくり起きて喜ぶ
-///   7. 基本画面へ
+///   3. 「どの子と過ごしますか？」：起きている AL!VE の顔の候補を3つ並べ、1つを選ぶ（仕様書にない手順。ユーザが決定）。
+///      タップした顔が少し大きくなり、「この子にする」で決める。ほかの2つは消え、選んだ顔が真ん中に来て眠る。
+///      選び直し・出し直しはない。候補は FaceLook.candidates（すべてランダム・左右の目がそろった顔・テンプレ顔）
+///   4. 眠っている AL!VE に名前をつける（最初は「AL!VE」）
+///   5. 読み方を確かめる（名前から推測した読み方が入っている。間違っていれば直す）
+///   6. マイクの許可を求める
+///   7. 「『◯◯』と呼んで起こしましょう」：読み方で聞き分け、合えば AL!VE がゆっくり起きて喜ぶ
+///   8. 基本画面へ
 ///
 /// 呼んでも何度か合わなければ、「読み方を直す」「このまま始める」を出す。
 /// マイクの許可がないとき・音声の準備ができないとき・呼ばずに始めたときは、そのまま基本画面へ
@@ -22,6 +25,8 @@ struct OnboardingView: View {
         case quiet
         /// ユーザのニックネームを入力している
         case nickname
+        /// 3つの顔から選んでいる
+        case choosing
         /// 名前を入力している
         case naming
         /// 読み方を確かめている
@@ -54,13 +59,19 @@ struct OnboardingView: View {
     @State private var finalSeen = 0
     /// 呼んでも読み方と合わなかった回数
     @State private var misses = 0
-    /// 見た目だけの AL!VE の様子
-    @State private var asleep = true
+    /// 顔の候補（すべてランダム・左右の目がそろった顔・テンプレ顔）
+    @State private var candidates = FaceLook.candidates()
+    /// タップして選んでいる候補
+    @State private var picked: Int?
+    /// 「この子にする」で決めた候補
+    @State private var chosen: Int?
+    /// 見た目だけの AL!VE の様子。選んだ顔が真ん中に来てから眠る
+    @State private var asleep = false
     @State private var emotion: Emotion = .neutral
 
     enum Field { case nickname, name, reading }
 
-    /// 目がゆっくり開いて画面が明るくなるまで
+    /// 目がゆっくり開いて画面が明るくなるまで（眠るときも同じ）
     private static let wakeSec = 1.4
     /// この回数合わなければ、読み方を直すか、このまま始めるかを選べるようにする
     private static let missesBeforeHelp = 3
@@ -86,10 +97,8 @@ struct OnboardingView: View {
             let faceWidth = min((geo.size.width - 32) * 0.7, geo.size.height * 0.36, 420)
             VStack(spacing: 0) {
                 Spacer(minLength: 16)
-                if showsFace {
-                    // スタート画面では揺らしても反応しないよう、仮想的な身体（物理）も止める
-                    AliveFaceView(spec: face, width: faceWidth, bg: bg, physicsEnabled: false)
-                        .transition(.scale(scale: 0.6).combined(with: .opacity))
+                if step == .choosing || chosen != nil {
+                    faces(face: face, faceWidth: faceWidth, room: geo.size.width - 24, bg: bg)
                     Spacer(minLength: 16)
                 }
                 content
@@ -106,6 +115,32 @@ struct OnboardingView: View {
         .onAppear {
             // ダウンロードが要るかもしれないので、静かな場所を探してもらっている間に始めておく
             Task { await voice.prepareModel() }
+            #if DEBUG
+            // 開発中だけ：起動オプション -debugChoose YES で、顔を選ぶところから始める。
+            // -debugPick 0〜2 でその顔を選び、2秒後に決める（シミュレータで確かめるため）。
+            if UserDefaults.standard.bool(forKey: "debugChoose") {
+                nickname = "テスト"
+                // -debugMotif panda で3つ目をそのテンプレ顔に、-debugAccessory glasses で1つ目にそのアクセサリーを付ける
+                if let m = UserDefaults.standard.string(forKey: "debugMotif").flatMap(FaceMotif.init(rawValue:)) {
+                    candidates[2] = m.look
+                }
+                if let a = UserDefaults.standard.string(forKey: "debugAccessory").flatMap(FaceAccessory.init(rawValue:)) {
+                    candidates[0].accessory = a
+                    if a.hidesBrows { candidates[0].brow = nil }
+                }
+                step = .choosing
+                let pick = UserDefaults.standard.object(forKey: "debugPick") as? Int
+                    ?? Int(UserDefaults.standard.string(forKey: "debugPick") ?? "")
+                if let pick, (0..<3).contains(pick) {
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 2_000_000_000)
+                        picked = pick
+                        try? await Task.sleep(nanoseconds: 2_000_000_000)
+                        decideFace()
+                    }
+                }
+            }
+            #endif
         }
         // 確定前の言葉でも、読み方と合えばすぐ起きる
         .onChange(of: voice.heardText) { _, text in
@@ -128,11 +163,38 @@ struct OnboardingView: View {
         }
     }
 
-    private var showsFace: Bool {
-        switch step {
-        case .naming, .reading, .asking, .listen, .waking: return true
-        default: return false
+    /// 顔の候補（選んでいる間は3つ、決めたあとは選んだ顔だけ）。
+    /// 選んだ顔は同じ view のまま真ん中へ動いて大きくなる。顔は同じ大きさで描いて縮める（縮め方だけを動かす）
+    private func faces(face: FaceSpec, faceWidth: CGFloat, room: CGFloat, bg: Color) -> some View {
+        // 選んでいる間は、耳や帽子が隣とぶつからないよう、顔の幅の 1.3 倍ずつの場所に縮めて並べる
+        let small = min(1, room / 3 / (faceWidth * 1.3))
+        let shown = chosen.map { [$0] } ?? [0, 1, 2]
+        // 起きている顔（選んでいる間）
+        let awake = FaceDeriver.derive(emotion: .neutral, sleep: .awake)
+        return HStack(spacing: 0) {
+            ForEach(shown, id: \.self) { i in
+                let isChosen = chosen == i
+                let scale = isChosen ? 1 : small * (picked == i ? 1.15 : 1)
+                AliveFaceView(spec: isChosen ? face : awake, width: faceWidth, bg: bg, physicsEnabled: false)
+                    .environment(\.faceLook, candidates[i])
+                    .scaleEffect(scale)
+                    // 耳・帽子・ネクタイなどが顔の上下にはみ出すぶん、少し余白をとる
+                    .frame(width: isChosen ? faceWidth * 1.5 : room / 3,
+                           height: faceWidth * 1.15 * (isChosen ? 1 : small) * 1.35)
+                    .opacity(picked == nil || picked == i ? 1 : 0.45)
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        guard step == .choosing, chosen == nil else { return }
+                        picked = i
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(i + 1)つ目の顔")
+                    .accessibilityAddTraits(picked == i ? [.isButton, .isSelected] : .isButton)
+                    .transition(.opacity.combined(with: .scale(scale: 0.7)))
+            }
         }
+        .animation(.spring(response: 0.35, dampingFraction: 0.7), value: picked)
+        .animation(.spring(response: 0.7, dampingFraction: 0.82), value: chosen)
     }
 
     // MARK: 各ステップ
@@ -163,6 +225,19 @@ struct OnboardingView: View {
                     .opacity(trimmedNickname.isEmpty ? 0.4 : 1)
             }
             .onAppear { focused = .nickname }
+
+        case .choosing:
+            VStack(spacing: 20) {
+                title("どの子と過ごしますか？")
+                    .opacity(chosen == nil ? 1 : 0)
+                    .animation(.easeOut(duration: 0.4), value: chosen)
+                // 顔をタップするまでは出さない（場所はとっておき、出たときに顔が動かないようにする）
+                primaryButton("この子にする", action: decideFace)
+                    .opacity(picked == nil || chosen != nil ? 0 : 1)
+                    .disabled(picked == nil || chosen != nil)
+                    .animation(.easeOut(duration: 0.25), value: picked)
+                    .animation(.easeOut(duration: 0.4), value: chosen)
+            }
 
         case .naming:
             VStack(spacing: 20) {
@@ -289,7 +364,20 @@ struct OnboardingView: View {
     private func decideNickname() {
         guard step == .nickname, !trimmedNickname.isEmpty else { return }
         nickname = trimmedNickname
-        step = .naming
+        focused = nil
+        step = .choosing
+    }
+
+    /// 顔を決めたら、ほかの2つが消えて選んだ顔が真ん中に来て、ゆっくり眠ってから名前をつける
+    private func decideFace() {
+        guard step == .choosing, chosen == nil, let i = picked else { return }
+        chosen = i
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            asleep = true
+            try? await Task.sleep(nanoseconds: UInt64(Self.wakeSec * 1_000_000_000))
+            step = .naming
+        }
     }
 
     /// 名前を決めたら、読み方を推測して確かめてもらう
@@ -347,7 +435,7 @@ struct OnboardingView: View {
     private func finish(wokeHere: Bool) {
         guard let name = callName else { return }
         let engine = engine
-        engine.register(callName: name, nickname: trimmedNickname)
+        engine.register(callName: name, nickname: trimmedNickname, look: candidates[chosen ?? 0])
         guard !wokeHere else { return }
         // 基本画面に切り替わってから、名前を呼ばれて喜ぶ（切り替えの最中に反応すると動きが詰まって見える）
         Task { @MainActor in

@@ -48,7 +48,8 @@ final class AppStore {
         fileURL = dir.appendingPathComponent(fileName)
         data = Self.load(from: fileURL)
         if data.look == nil {
-            // 最初の起動（この機能より前から使っている場合は、次の起動）で一度だけ選び、以後は変えない
+            // 見た目を持っていなければ、ひとまずランダムに決めておく。スタート画面を通る人は、そこで3つの候補から選んだ顔に置き換わる。
+            // 選んだあと（スタート画面を終えたあと）は変えない
             data.look = FaceLook.random()
             save()
         }
@@ -66,12 +67,22 @@ final class AppStore {
     // MARK: スタート画面
 
     /// 呼び名とニックネームを決めて、スタート画面を終える
-    func completeOnboarding(callName: CallName, nickname: String) {
+    /// look：スタート画面で選んだ見た目。以後は変えない
+    func completeOnboarding(callName: CallName, nickname: String, look: FaceLook) {
         data.callName = callName
         data.nickname = nickname
+        data.look = look
         data.onboarded = true
         save()
     }
+
+    #if DEBUG
+    /// 開発中だけ：スタート画面からやり直す（起動オプション -debugChoose YES のとき）。
+    /// 保存はしないので、途中でやめれば元のまま。最後まで進めば、選んだ顔と名前で保存し直す
+    func debugRestartOnboarding() {
+        data.onboarded = false
+    }
+    #endif
 
     /// 設定画面でニックネームを変える
     func setNickname(_ nickname: String) {

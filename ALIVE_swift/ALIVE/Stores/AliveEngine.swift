@@ -167,9 +167,9 @@ final class AliveEngine {
     // MARK: 名前
 
     /// スタート画面で呼び名を決めた
-    func register(callName: CallName, nickname: String) {
+    func register(callName: CallName, nickname: String, look: FaceLook) {
         let first = !app.onboarded
-        app.completeOnboarding(callName: callName, nickname: nickname)
+        app.completeOnboarding(callName: callName, nickname: nickname, look: look)
         if first {
             // スタート画面の間は止まっていたので、ここから過ごし始める（タイムラインの記録もここから）
             let now = nowMs()
