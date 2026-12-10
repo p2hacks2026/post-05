@@ -9,12 +9,14 @@ import AliveCore
 ///   - みんなで寝ている（みんなで作業していて、仲間も全員寝ている）: 緑
 ///   - アプリを閉じている・記録が始まる前: グレー
 /// 起こした時刻には、輪の上にアイコンを付ける（持ち上げて起こした・名前を呼んで起こした）。
-/// 開いたときは、閉じている時間（グレー）を省いた表示で、中心に「『名前』が寝た時間」を出す。
+/// 開いたときは、閉じている時間（グレー）を省いた表示で、中心に「『名前』が今日寝た時間」を出す。
+/// 合計は輪（過去12時間）とは別に、その日の0時から今までを数える（0時で0に戻る。0時をまたいだ睡眠は0時で分ける）。
 /// 中心の丸いボタン（2つの丸い矢印のマーク）をタップすると、グレーの部分が広がって
 /// 12時間どおりの表示になる（寝た時間の代わりに今の時刻「23:15」が出て、文字盤の数字と目盛りも出る）。もう一度で戻る。
 /// 画面を閉じたら、次に開いたときのために省いた表示へ戻しておく。
 /// 色の意味は凡例で示す（縦長の画面ではドーナツの下、横長の画面ではドーナツの横）。
-/// みんなで寝た時間があれば、凡例に緑を加え、その下に「みんなで集中した時間」の合計を出す（無ければどちらも出さない）。
+/// 輪にみんなで寝た時間があれば凡例に緑を加え、今日みんなで寝た時間があれば、その下に「今日みんなで集中した時間」の合計を出す
+/// （無ければ出さない）。
 struct SleepTodayView: View {
     /// この画面が開いているか（RootView が渡す）
     var opened = false
@@ -30,10 +32,15 @@ struct SleepTodayView: View {
             let to = now.timeIntervalSince1970 * 1000
             let from = to - Self.window
             let segments = app.sleepLog.timeline(from: from, to: to)
-            let together = segments.filter { $0.activity == .together }.reduce(0) { $0 + $1.duration }
+            let ringTogether = segments.contains { $0.activity == .together }
+            // 合計は今日（0時から今まで）の分
+            let today = Calendar.current.startOfDay(for: now).timeIntervalSince1970 * 1000
+            let together = app.sleepLog.total(.together, from: today, to: to)
             let chart = SleepDonutChart(
                 segments: segments,
                 wakes: app.sleepLog.wakes(from: from, to: to),
+                sleptToday: app.sleepLog.sleptTotal(from: today, to: to),
+                togetherToday: together,
                 name: app.callName.display,
                 now: now,
                 startAngle: Self.clockAngle(now),
@@ -47,14 +54,14 @@ struct SleepTodayView: View {
                     HStack(spacing: 24) {
                         chart
                         VStack(alignment: .leading, spacing: 18) {
-                            SleepLegend(axis: .vertical, collapsed: collapsed, together: together > 0)
+                            SleepLegend(axis: .vertical, collapsed: collapsed, together: ringTogether)
                             TogetherTotal(ms: together)
                         }
                     }
                 } else {
                     VStack(spacing: 16) {
                         chart
-                        SleepLegend(axis: .horizontal, collapsed: collapsed, together: together > 0)
+                        SleepLegend(axis: .horizontal, collapsed: collapsed, together: ringTogether)
                         TogetherTotal(ms: together)
                     }
                 }
@@ -82,6 +89,10 @@ struct SleepTodayView: View {
 private struct SleepDonutChart: View, Animatable {
     let segments: [ActivitySegment]
     let wakes: [WakeMark]
+    /// 今日（0時から今まで）寝ていた時間（みんなで寝ていた時間も含む）
+    let sleptToday: Ms
+    /// 今日みんなで寝ていた時間
+    let togetherToday: Ms
     /// AL!VE の名前（表示用）
     let name: String
     /// 今の時刻（12時間の表示の中心に出す）
@@ -148,15 +159,15 @@ private struct SleepDonutChart: View, Animatable {
         }
     }
 
-    /// 「『名前』が寝た時間」と、その合計（輪に出ている12時間のうち、寝ていた時間）。
-    /// 1行に収まらない長い名前は、「『名前』が」と「寝た時間」の2行に分ける
+    /// 「『名前』が今日寝た時間」と、その合計（今日の0時から今までに寝ていた時間）。
+    /// 1行に収まらない長い名前は、「『名前』が」と「今日寝た時間」の2行に分ける
     private func sleptLabel(side: CGFloat) -> some View {
         VStack(spacing: side * 0.015) {
             ViewThatFits(in: .horizontal) {
-                Text("「\(name)」が寝た時間").lineLimit(1)
+                Text("「\(name)」が今日寝た時間").lineLimit(1)
                 VStack(spacing: 2) {
                     Text("「\(name)」が").lineLimit(1).minimumScaleFactor(0.7)
-                    Text("寝た時間")
+                    Text("今日寝た時間")
                 }
             }
             .font(.system(size: max(11, side * 0.043), weight: .medium))
@@ -164,7 +175,7 @@ private struct SleepDonutChart: View, Animatable {
             .multilineTextAlignment(.center)
 
             // みんなで寝ていた時間も、寝た時間に入る
-            Text(Self.duration(total(.asleep) + total(.together)))
+            Text(Self.duration(sleptToday))
                 .font(.system(size: side * 0.093, weight: .bold, design: .rounded))
                 .foregroundStyle(Palette.sleepAsleep)
                 .lineLimit(1)
@@ -249,12 +260,13 @@ private struct SleepDonutChart: View, Animatable {
 
     static func color(_ a: SleepActivity) -> Color { SleepColors.color(a) }
 
-    /// 読み上げ用：過去12時間の合計
+    /// 読み上げ用：今日寝た時間と、過去12時間の内訳
     private var accessibilitySummary: String {
         func text(_ a: SleepActivity) -> String { Self.duration(total(a)) }
-        let slept = Self.duration(total(.asleep) + total(.together))
-        let together = total(.together) > 0 ? "そのうちみんなで寝ていた時間 \(text(.together))、" : ""
-        return "過去12時間。\(name)が寝ていた時間 \(slept)、\(together)起きていた時間 \(text(.awake))、閉じていた時間 \(text(.closed))。"
+        let together = togetherToday > 0 ? "そのうちみんなで寝ていた時間 \(Self.duration(togetherToday))。" : ""
+        return "\(name)が今日寝ていた時間 \(Self.duration(sleptToday))。\(together)"
+            + "過去12時間では、寝ていた時間 \(Self.duration(total(.asleep) + total(.together)))、"
+            + "起きていた時間 \(text(.awake))、閉じていた時間 \(text(.closed))。"
             + (wakes.isEmpty ? "" : "持ち上げて起こした回数 \(wakes.filter { $0.cause == .lifted }.count)回。")
     }
 }
@@ -331,14 +343,14 @@ enum SleepColors {
     }
 }
 
-/// 「みんなで集中した時間 1時間20分」（輪に出ている12時間のうち、みんなで寝ていた時間）。0 なら出さない
+/// 「今日みんなで集中した時間 1時間20分」（今日の0時から今までに、みんなで寝ていた時間）。0 なら出さない
 private struct TogetherTotal: View {
     let ms: Ms
 
     var body: some View {
         if ms > 0 {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("みんなで集中した時間")
+                Text("今日みんなで集中した時間")
                     .font(.system(size: 13))
                     .foregroundStyle(Palette.textDim)
                 Text(SleepDonutChart.duration(ms))

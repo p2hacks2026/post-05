@@ -61,7 +61,7 @@ public struct SleepLog: Codable, Equatable, Sendable {
     /// 起こされた時刻（古い順）
     public private(set) var wakes: [WakeMark] = []
 
-    /// これより古い記録は捨てる（画面に出すのは12時間分）
+    /// これより古い記録は捨てる（画面に出すのは、輪が12時間分、合計がその日の0時から今まで）
     public static let retentionMs: Ms = 24 * 60 * 60 * 1000
 
     public init() {}
@@ -179,6 +179,16 @@ public struct SleepLog: Codable, Equatable, Sendable {
         }
         if cursor < to { push(ActivitySegment(.closed, cursor, to)) }
         return out
+    }
+
+    /// [from, to] の間に、その過ごし方をしていた時間の合計。範囲をまたぐ区間は、範囲の中の分だけ数える
+    public func total(_ activity: SleepActivity, from: Ms, to: Ms) -> Ms {
+        timeline(from: from, to: to).filter { $0.activity == activity }.reduce(0) { $0 + $1.duration }
+    }
+
+    /// [from, to] の間に寝ていた時間（みんなで寝ていた時間も含む）
+    public func sleptTotal(from: Ms, to: Ms) -> Ms {
+        total(.asleep, from: from, to: to) + total(.together, from: from, to: to)
     }
 
     /// [from, to] の間に起こされた時刻
