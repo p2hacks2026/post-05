@@ -16,7 +16,7 @@ public enum SleepActivity: String, Codable, Sendable, CaseIterable {
 public enum WakeCause: String, Codable, Sendable, CaseIterable {
     /// スマホを持ち上げて起こしてしまった
     case lifted
-    /// タスクが終わったあとに声をかけて起こした（名前を呼んで起こした）
+    /// タスクが終わって起こした（名前を呼んだ・なでた）。名前は前の版のまま（保存データの互換のため）
     case voice
 }
 
@@ -78,11 +78,15 @@ public struct SleepLog: Codable, Equatable, Sendable {
         a == .asleep || a == .together
     }
 
-    /// 寝ている AL!VE がこの出来事で起きたら、グラフにアイコンを付けるか（付けるならその種類）
-    public static func wakeCause(of event: AliveEvent) -> WakeCause? {
+    /// 寝ていた AL!VE（prev）がこの出来事で起きた（next）とき、グラフにアイコンを付けるか（付けるならその種類）。
+    /// 寝ていなかった・起きなかったときは nil
+    public static func wakeCause(prev: AliveState, event: AliveEvent, next: AliveState) -> WakeCause? {
+        guard prev.isAsleep, !next.isAsleep else { return nil }
         switch event {
         case .motion(.lift): return .lifted
         case .calledByName: return .voice
+        // なで終わりの TICK で起きた（なでて起こした）
+        case .tick where prev.strokeEndAt != 0 && next.strokeEndAt == 0: return .voice
         default: return nil
         }
     }
@@ -107,7 +111,7 @@ public struct SleepLog: Codable, Equatable, Sendable {
         lastSeen = Swift.max(lastSeen, now)
         var changed = false
 
-        if prev.isAsleep, !next.isAsleep, !next.suspended, let cause = Self.wakeCause(of: event) {
+        if !next.suspended, let cause = Self.wakeCause(prev: prev, event: event, next: next) {
             wakes.append(WakeMark(cause, at: now))
             changed = true
         }

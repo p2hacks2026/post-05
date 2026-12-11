@@ -235,7 +235,7 @@ final class AliveEngine {
         // 過ごし方が変わったか、起こされたときだけ記録を書き換える（毎回書き換えると画面が無駄に描き直される）
         let together = flockAsleep
         var changed = app.sleepLog.current != SleepLog.activity(of: next, together: together)
-        if prev.isAsleep, !next.isAsleep, SleepLog.wakeCause(of: event) != nil { changed = true }
+        if SleepLog.wakeCause(prev: prev, event: event, next: next) != nil { changed = true }
         let due = now - sleepLogSavedAt >= Self.sleepLogSaveIntervalMs
         guard changed || due else { return }
         app.updateSleepLog(save: true) { log in
