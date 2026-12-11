@@ -46,6 +46,9 @@ struct RootView: View {
     @State private var hintRequests = 0
     @State private var hintHold: Double = 0
 
+    /// みんなで作業しているときの知らせを出しているか
+    @State private var noticeShown = false
+
     /// 表示している向き（顔と画面で共通）。engine の向きに、閉じている間だけ追いつく
     @State private var orientation: FaceOrientation = .portrait
     @State private var orientDeg: Double = 0
@@ -99,12 +102,23 @@ struct RootView: View {
           }
           .ignoresSafeArea()
         }
+        // キーボード（設定画面のニックネーム）が出ても余白に数えない。
+        // 数えると safeAreaInsets の下がキーボードの高さだけ増え、画面の大きさや顔の位置がすべて崩れる
+        .ignoresSafeArea(.keyboard)
         .tint(Palette.text)
         // 集中の邪魔にならないよう、時刻・Wi-Fi・電池などのステータスバーは出さない
         .statusBarHidden(true)
         .onAppear {
             orientation = engine.alive.orientation
             orientDeg = orientation.degrees
+            #if DEBUG
+            // 開発中だけ：起動オプション -debugPanel sleepToday（settings）で、その画面を開いた状態で始める（シミュレータで確かめるため）
+            switch UserDefaults.standard.string(forKey: "debugPanel") {
+            case "sleepToday": panel = .sleepToday
+            case "settings": panel = .settings
+            default: break
+            }
+            #endif
         }
         .onChange(of: engine.alive.orientation) { _, next in
             // 画面を開いている間は回らない（閉じたときに追いつく）
@@ -130,6 +144,22 @@ struct RootView: View {
             try? await Task.sleep(for: .seconds(0.4))
             guard !Task.isCancelled, panel == nil else { return }
             rotate(to: engine.alive.orientation)
+        }
+        .task(id: engine.groupNotice?.seq) {
+            // みんなで作業しているときの知らせを、少しの間だけ出す
+            guard engine.groupNotice != nil else { return }
+            withAnimation(.easeOut(duration: 0.3)) { noticeShown = true }
+            try? await Task.sleep(for: .seconds(AliveEngine.noticeSeconds))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeIn(duration: 0.6)) { noticeShown = false }
+        }
+        .onChange(of: engine.closePanelsSeq) { _, _ in
+            // 「近くの AL!VE を探す」を ON にしたら、設定画面を閉じて顔のまわりの名前を見てもらう
+            guard panel != nil else { return }
+            withAnimation(Self.settle) {
+                panel = nil
+                dragS = 0
+            }
         }
         .onChange(of: isDragging) { _, dragging in
             // スワイプが途中で取り消されたとき（onEnded が呼ばれない）に元へ戻す
@@ -260,6 +290,7 @@ struct RootView: View {
                       at: sEdge.opposite, size: size, metrics: m, pad: pad, shown: sleepShown, hinting: hinting,
                       swing: sleepSwing)
                 .accessibilityHidden(panel != .sleepToday)
+            groupOverlay(pad: pad, hinting: hinting)
         }
         .frame(width: size.width, height: size.height)
         .rotationEffect(.degrees(orientDeg))
@@ -317,6 +348,57 @@ struct RootView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: edge.alignment)
 
         return ZStack { marks; body }
+    }
+
+    // MARK: みんなで作業
+
+    /// 近くの人の名前（顔のまわりに浮かぶ）、知らせ（顔にとっての上のほうに、文字だけ）と、
+    /// 参加人数のマーク（タップしたときだけ。顔にとっての右上）
+    private func groupOverlay(pad: EdgeInsets, hinting: Bool) -> some View {
+        let count = engine.group.members.count
+        return ZStack {
+            // 近くの人の名前（画面を開いている間は出さない）
+            PairingBubblesView(bubbles: panel == nil ? engine.group.bubbles : [],
+                               farewell: engine.group.farewell,
+                               onTap: { engine.tapBubble($0) })
+            if noticeShown, let notice = engine.groupNotice {
+                // 1行に収まらなければ「の」「が」の後で折り返す（言葉の途中で切れないように）
+                ViewThatFits(in: .horizontal) {
+                    Text(notice.text).fixedSize()
+                    VStack(spacing: 4) {
+                        Text((notice.owner ?? "") + notice.name).fixedSize()
+                        Text(notice.predicate).fixedSize()
+                    }
+                    VStack(spacing: 4) {
+                        if let owner = notice.owner { Text(owner) }
+                        Text(notice.name)
+                        Text(notice.predicate)
+                    }
+                }
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Palette.text)
+                    .multilineTextAlignment(.center)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(notice.text)
+                    .padding(.horizontal, 24)
+                    .padding(.top, pad.top + Self.edgeMargin + Self.markLength + 8)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .transition(.opacity)
+                    .allowsHitTesting(false)
+            }
+            HStack(spacing: 5) {
+                Image(systemName: "person.2.fill").font(.system(size: 15))
+                Text("\(count + 1)").font(.system(size: 15, weight: .semibold)).monospacedDigit()
+            }
+            .foregroundStyle(Palette.textDim)
+            .padding(.top, pad.top + Self.edgeMargin + 4)
+            .padding(.trailing, pad.trailing + 20)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+            .opacity(hinting && count > 0 ? 1 : 0)
+            .allowsHitTesting(false)
+            .accessibilityLabel("\(count + 1)人でみんなで作業しています")
+            .accessibilityHidden(count == 0)
+        }
     }
 
     /// 辺 edge の真ん中（揺れの支点）
@@ -381,7 +463,7 @@ struct RootView: View {
     // MARK: スワイプ
 
     /// 画面の座標の動きを、顔の座標の動きに直す
-    private static func toFace(_ v: CGSize, _ o: FaceOrientation) -> CGSize {
+    static func toFace(_ v: CGSize, _ o: FaceOrientation) -> CGSize {
         let th = o.degrees * Double.pi / 180
         let c = CGFloat(cos(th)), s = CGFloat(sin(th))
         return CGSize(width: v.width * c + v.height * s, height: -v.width * s + v.height * c)

@@ -26,6 +26,8 @@ struct AliveFaceView: View {
     var onStroke: (() -> Void)?
     /// 寝ているときの寝息・いびきの周期（音と同じ周期で、呼吸・いびきの口・Zzz を動かす）
     var sleepRhythm: SleepRhythm?
+    /// 仲間を探している（顔の右上で輪が回り、きょろきょろする）
+    var searching = false
 
     @Environment(AliveEngine.self) private var engine
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -52,8 +54,7 @@ struct AliveFaceView: View {
     @State private var idleY: CGFloat = 0
     @State private var idleRot: Double = 0
     @State private var stretch: CGFloat = 1
-    /// 寝たまま片目（左）がうっすら開きかけている
-    @State private var peekLeft = false
+    /// 寝たまま片目（画面の右側の目）がうっすら開きかけている
     /// 表示した時点の cueSeq（表示し直したときに、前の動きをもう一度しないように）
     @State private var shownCueSeq: Int?
     /// 最新の寝息・いびきの周期（動いているループが読む）
@@ -63,10 +64,16 @@ struct AliveFaceView: View {
     /// 寝返り：-1 左へ・0 まっすぐ・1 右へ
     @State private var sleepLean: Double = 0
     /// なでている指の、前回の位置と、まだ数えていない動いた距離
+    /// 仲間を探しているときの視線（設定画面に押されていても動かす）
+    @State private var searchGaze: CGSize = .zero
+    /// 仲間とつながった時刻（顔の後ろの大きな波）
+    @State private var linkedAt: Date?
     @State private var strokeLast: CGPoint?
     @State private var strokeTravel: CGFloat = 0
     /// この指の動きが、なでるかどうか（nil: まだ決めていない / false: 画面を開閉する向きなので数えない）
     @State private var strokeAcross: Bool?
+    /// なでられている間、指の動きについていく量（顔の座標。顔の幅に対する割合）
+    @State private var strokeLean: CGSize = .zero
 
     private var eyeSize: CGFloat { width * 0.2 }
 
@@ -74,7 +81,9 @@ struct AliveFaceView: View {
     /// このときは目を見開いて瞳を画面へ寄せ、口を O の字に開き、眉を上げ、顔のパーツごと画面のほうへ寄せて見つめる
     private var interested: Bool { canStare && abs(peek.amount) > 0.35 }
     /// 起きていて、ほかの感情を出していない（画面が出てきたら見つめる）
-    private var canStare: Bool { !spec.asleep && [.normal, .groggy, .drowsy].contains(spec.mood) }
+    private var canStare: Bool { !spec.asleep && !searching && [.normal, .drowsy].contains(spec.mood) }
+    /// 輪の記号を出すか（探している間と、つながって喜んでいる間）
+    private var showLink: Bool { searching || spec.mood == .linked }
     private var physicsOn: Bool { physicsEnabled && !reduceMotion && onScreen }
 
     var body: some View {
@@ -99,7 +108,7 @@ struct AliveFaceView: View {
         let lookY: CGFloat = spec.asleep ? 0 : (interested ? st.lookY : -peek.amount * pd.dy * eyeSize * 0.16)
         let squashX: CGFloat = interested ? 1 - 0.1 * abs(pd.dx) : 1
         let squashY: CGFloat = interested ? 1 - 0.1 * abs(pd.dy) : 1
-        // 見つめるときは目を見開き、瞳を画面のほうへ寄せる（寝起き・眠そうなときは半目のまま）
+        // 見つめるときは目を見開き、瞳を画面のほうへ寄せる（眠そうなときは半目のまま）
         let eyeShape: EyeShape = interested && spec.mood == .normal ? .wide : spec.eyes
         let pupil: CGSize = st.pupil
         // 起きているときの呼吸は、縦に伸びて上に少し浮く（寝ているときは全体がふくらむ）
@@ -109,18 +118,20 @@ struct AliveFaceView: View {
         // 目玉の慣性は画面座標で計算しているので、顔の向きの座標に直す
         let inertiaX = CGFloat(o.eyeX * cos(th) + o.eyeY * sin(th))
         let inertiaY = CGFloat(-o.eyeX * sin(th) + o.eyeY * cos(th))
-        let eyeX: CGFloat = gaze.width * (1 - pushed) + lookX + inertiaX
-        let eyeY: CGFloat = gaze.height * (1 - pushed) + lookY + inertiaY
+        let eyeX: CGFloat = gaze.width * (1 - pushed) + searchGaze.width + lookX + inertiaX
+        let eyeY: CGFloat = gaze.height * (1 - pushed) + searchGaze.height + lookY + inertiaY
         // 押されてずれる量（見つめるときは、さらに横へずれて少し離れる）
         let shiftX: CGFloat = peek.amount * peek.shift * pd.dx + st.sideX
         let shiftY: CGFloat = peek.amount * peek.shift * pd.dy + st.sideY
 
         ZStack {
             // 3. 表情の動き（顔自身の座標。ジャンプは顔にとっての「上」へ）
-            VStack(spacing: width * 0.04) {
+            // 目と口の配置は白銀比: 目と目の間隔（中心どうし 0.40）: 目から口まで（縦）＝ √2 : 1。
+            // チームの Figma の顔の見本と同じ比。すき間 0.027 で、実際に描かれた目と口の中心が 1.40〜1.41 になる
+            VStack(spacing: width * 0.027) {
                 HStack(spacing: width * 0.14) {
-                    EyeView(shape: peekLeft ? .half : eyeShape, side: .left, size: eyeSize, color: color, bg: bg, style: look.eye, pupilShift: pupil)
-                    EyeView(shape: eyeShape, side: .right, size: eyeSize, color: color, bg: bg, style: look.eye, pupilShift: pupil)
+                    EyeView(shape: eyeShape, side: .left, size: eyeSize, color: color, bg: bg, style: look.leftEye, pupilShift: pupil, staring: interested)
+                    EyeView(shape: eyeShape, side: .right, size: eyeSize, color: color, bg: bg, style: look.rightEye, pupilShift: pupil, staring: interested)
                 }
                 // 目を触る（指で押しやすいよう、少し広めに受ける）
                 .contentShape(Rectangle().inset(by: -width * 0.04))
@@ -157,9 +168,34 @@ struct AliveFaceView: View {
                         }
                     }
             }
+            // テンプレ顔の飾り（耳・模様など）とアクセサリー。目・口の後ろと前に置き、呼吸・跳ねる動きには一緒についていく。
+            // 目のまわりの飾り（メガネ・目のまわりの模様・骸骨の目の穴）は、目と同じだけずらす（まばたきでは縮めない）
+            .background {
+                ZStack {
+                    if FaceDecorView.has(look, .under) {
+                        FaceDecorView(look: look, layer: .under, width: width, asleep: spec.asleep)
+                    }
+                    if FaceDecorView.has(look, .eyesUnder) {
+                        FaceDecorView(look: look, layer: .eyesUnder, width: width, asleep: spec.asleep)
+                            .offset(x: eyeX, y: eyeY)
+                    }
+                }
+            }
+            .overlay {
+                ZStack {
+                    if FaceDecorView.has(look, .over) {
+                        FaceDecorView(look: look, layer: .over, width: width, asleep: spec.asleep)
+                    }
+                    if FaceDecorView.has(look, .eyesOver) {
+                        FaceDecorView(look: look, layer: .eyesOver, width: width, asleep: spec.asleep)
+                            .offset(x: eyeX, y: eyeY)
+                    }
+                }
+            }
             .scaleEffect(x: breatheX * pop * (1 - (stretch - 1) * 0.5), y: breathe * pop * stretch, anchor: .bottom)
-            .rotationEffect(.degrees(tilt + idleTilt + idleRot + st.tilt + sleepLean * 10))
-            .offset(x: shakeX + idleX + CGFloat(sleepLean) * width * 0.05, y: jumpY + idleY + breatheLift)
+            .rotationEffect(.degrees(tilt + idleTilt + idleRot + st.tilt + sleepLean * 10 + Double(strokeLean.width) * 120))
+            .offset(x: shakeX + idleX + CGFloat(sleepLean) * width * 0.05 + strokeLean.width * width,
+                    y: jumpY + idleY + breatheLift + strokeLean.height * width)
             .scaleEffect(x: squashX, y: squashY)
             .offset(x: st.leanX, y: st.leanY)
             .animation(.spring(response: 0.45, dampingFraction: 0.62), value: interested)
@@ -171,6 +207,25 @@ struct AliveFaceView: View {
                 .scaleEffect(1 + 0.3 * snore, anchor: .bottomLeading)
                 .padding(.trailing, width * 0.08)
                 .offset(y: -width * 0.06)
+        }
+        .overlay(alignment: .topTrailing) {
+            // 仲間を探している間は輪が回り、つながったら輪が絡み合って鎖になる（「!」と同じ場所）
+            ZStack {
+                if showLink {
+                    LinkRingsView(linked: spec.mood == .linked, size: width * 0.26, bg: bg)
+                        .transition(.opacity.combined(with: .scale(scale: 0.6)))
+                }
+            }
+            .offset(x: width * 0.02, y: -width * 0.13)
+            .animation(.easeOut(duration: 0.45), value: showLink)
+        }
+        // 仲間を探している間の波紋と、つながったときの大きな波。顔の後ろに置き、
+        // 画面に押されて顔がずれたり縮んだりしても、顔の中心から広がるようにする
+        .background {
+            if searching || linkedAt != nil {
+                SearchEchoView(searching: searching, linkedAt: linkedAt, faceWidth: width, reach: width * 1.5)
+                    .frame(width: width * 3, height: width * 3)
+            }
         }
         // 2. 起き直り（横向きの縮小）
         .scaleEffect(sideScale)
@@ -213,8 +268,16 @@ struct AliveFaceView: View {
                 }
             }
         }
-        // 寝起きは弾むが控えめ（インタラクション 3）
-        .onChange(of: pokeKey) { physics.poke(strength: spec.mood == .groggy ? 0.45 : 1) }
+        .onChange(of: spec.mood == .linked) { _, linked in
+            if linked { linkedAt = Date() }
+        }
+        .task(id: linkedAt) {
+            // 大きな波が広がり終わったら、片付ける
+            guard linkedAt != nil else { return }
+            try? await Task.sleep(for: .seconds(SearchEchoView.burstSeconds + 0.3))
+            if !Task.isCancelled { linkedAt = nil }
+        }
+        .onChange(of: pokeKey) { physics.poke(strength: 1) }
         .task(id: cueSeq) {
             guard let shown = shownCueSeq, cueSeq != shown, let cue else { return }
             await play(cue)
@@ -231,8 +294,9 @@ struct AliveFaceView: View {
             withAnimation(.spring(response: 0.4, dampingFraction: 0.55)) { tilt = spec.tiltDeg }
         }
         .task(id: spec.lively) { await blinkLoop() }
-        .task(id: "\(spec.lively)|\(reduceMotion)|\(interested)") { await gazeLoop() }
-        .task(id: "\(spec.lively)|\(spec.mood == .normal)|\(reduceMotion)|\(interested)") { await idleLoop() }
+        .task(id: "\(spec.lively)|\(reduceMotion)|\(interested)|\(searching)") { await gazeLoop() }
+        .task(id: "\(spec.lively)|\(spec.mood == .normal)|\(reduceMotion)|\(interested)|\(searching)") { await idleLoop() }
+        .task(id: searching) { await searchLoop() }
         // 寝息・いびき。いびきが止まったときだけやり直す（寝息 → いびきは、ループの中で切り替える）
         .onChange(of: sleepRhythm, initial: true) { _, r in liveRhythm = r }
         .task(id: "\(spec.asleep)|\(reduceMotion)|\(sleepRhythm == nil)|\(sleepRhythm?.quietUntil ?? 0)") {
@@ -300,6 +364,12 @@ struct AliveFaceView: View {
                     strokeTravel += hypot(v.location.x - last.x, v.location.y - last.y)
                 }
                 strokeLast = v.location
+                // 指の動きに顔がついていく（なでた向きに少し寄って傾く。寝ていても）
+                let t = RootView.toFace(v.translation, faceOrientation)
+                let limit: CGFloat = 0.06
+                let lean = CGSize(width: max(-limit, min(limit, t.width / width * 0.12)),
+                                  height: max(-limit / 2, min(limit / 2, t.height / width * 0.06)))
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.65)) { strokeLean = lean }
                 let step = width * 0.25
                 while strokeTravel >= step {
                     strokeTravel -= step
@@ -310,6 +380,7 @@ struct AliveFaceView: View {
                 strokeLast = nil
                 strokeTravel = 0
                 strokeAcross = nil
+                withAnimation(.spring(response: 0.5, dampingFraction: 0.55)) { strokeLean = .zero }
             }
     }
 
@@ -351,7 +422,7 @@ struct AliveFaceView: View {
     // MARK: 視線（ときどきキョロッと動く）
 
     private func gazeLoop() async {
-        guard spec.lively, !reduceMotion, !interested else {
+        guard spec.lively, !reduceMotion, !interested, !searching else {
             withAnimation(.easeOut(duration: 0.3)) { gaze = .zero }
             return
         }
@@ -378,7 +449,7 @@ struct AliveFaceView: View {
     // MARK: 待機中のしぐさ（4〜10秒に1回。インタラクション 23 の待機の動きを広げたもの）
 
     private func idleLoop() async {
-        guard spec.lively, spec.mood == .normal, !reduceMotion, !interested else {
+        guard spec.lively, spec.mood == .normal, !reduceMotion, !interested, !searching else {
             withAnimation(.easeOut(duration: 0.3)) {
                 idleX = 0
                 idleY = 0
@@ -435,10 +506,36 @@ struct AliveFaceView: View {
         }
     }
 
+    // MARK: 仲間を探す（大きめにきょろきょろ：左を見て止まり、右を見て止まる。体ごとずれて傾く）
+
+    private func searchLoop() async {
+        guard searching else {
+            withAnimation(.easeOut(duration: 0.4)) {
+                searchGaze = .zero
+                idleX = 0
+                idleRot = 0
+            }
+            return
+        }
+        // 目を覚ますのを待ってから探し始める
+        if !(await pause(ms: 600)) { return }
+        while !Task.isCancelled {
+            for d in [-1.0, 1.0] {
+                withAnimation(.easeInOut(duration: 0.45)) {
+                    searchGaze = CGSize(width: d * eyeSize * 0.32, height: -eyeSize * 0.03)
+                }
+                withAnimation(.spring(response: 0.55, dampingFraction: 0.7).delay(0.06)) {
+                    idleX = CGFloat(d) * width * 0.085
+                    idleRot = d * 8
+                }
+                if !(await pause(ms: 1600)) { return }
+            }
+        }
+    }
+
     // MARK: 一度だけの動き（AliveState.cue）
 
     private func play(_ cue: FaceCue) async {
-        peekLeft = false
         switch cue {
         case .blink:
             // 目をぱちくり
@@ -461,15 +558,9 @@ struct AliveFaceView: View {
             if !(await pause(ms: 100)) { return }
             withAnimation(.spring(response: 0.3, dampingFraction: 0.45)) { jumpY = 0 }
         case .slowWake:
-            // 閉じた目がゆっくり開く
+            // 閉じた目が開く（開ききったところで喜ぶ）
             blink = 0.08
-            withAnimation(.easeOut(duration: 1.4)) { blink = 1 }
-        case .peekEye:
-            // 片目がうっすら開きかけて、また閉じる
-            if !(await pause(ms: 250)) { return }
-            withAnimation(.easeInOut(duration: 0.3)) { peekLeft = true }
-            if !(await pause(ms: 900)) { return }
-            withAnimation(.easeInOut(duration: 0.4)) { peekLeft = false }
+            withAnimation(.easeOut(duration: AliveConfig.slowWakeMs / 1000)) { blink = 1 }
         case .rollOver:
             // ゆっくり寝返りを打つ（まっすぐ → 左右どちらか → まっすぐ …）
             let next: Double = sleepLean != 0 ? 0 : (Bool.random() ? 1 : -1)

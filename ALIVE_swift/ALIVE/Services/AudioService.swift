@@ -15,7 +15,7 @@ final class AudioService {
     /// 各音のおおよその長さ（ms）。センサーの自己ミュートに使う
     static let durationMs: [SoundName: Ms] = [
         .surprise: 350, .anger: 750, .joy: 450, .question: 400, .confusion: 600,
-        .yawn: 1100, .relief: 700, .dizzy: 1000, .mumble: 600,
+        .yawn: 1100, .relief: 700, .dizzy: 1000,
     ]
 
     init(muteGuard: SelfMotionGuard) {

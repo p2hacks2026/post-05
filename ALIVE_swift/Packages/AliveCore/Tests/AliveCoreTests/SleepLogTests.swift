@@ -27,6 +27,40 @@ final class SleepLogTests: XCTestCase {
         ])
     }
 
+    /// みんなで作業していて、仲間も全員寝ている間は「みんなで寝ている」。誰かが起きたら「寝ている」に戻る
+    func testTogetherWhileWholeGroupAsleep() {
+        var log = SleepLog()
+        let t0 = 100 * hour
+        var me = state(.light)
+        me.inGroup = true
+        log.open(state: me, now: t0)
+        // 仲間が遅れて眠った
+        XCTAssertTrue(log.refresh(state: me, together: true, now: t0 + 5 * min))
+        XCTAssertFalse(log.refresh(state: me, together: true, now: t0 + 6 * min))
+        // 仲間が起こされた（自分はまだ寝ている）
+        log.refresh(state: me, together: false, now: t0 + 30 * min)
+        // 自分も飛び起きた
+        var woke = me
+        woke.sleep = .awake
+        log.record(prev: me, event: .group(.alarm), next: woke, together: false, now: t0 + 31 * min)
+        XCTAssertEqual(log.timeline(from: t0, to: t0 + hour), [
+            ActivitySegment(.asleep, t0, t0 + 5 * min),
+            ActivitySegment(.together, t0 + 5 * min, t0 + 30 * min),
+            ActivitySegment(.asleep, t0 + 30 * min, t0 + 31 * min),
+            ActivitySegment(.awake, t0 + 31 * min, t0 + hour),
+        ])
+    }
+
+    /// 仲間がいなければ、together と言われても「寝ている」。起きていれば「起きている」
+    func testTogetherNeedsGroupAndSleep() {
+        XCTAssertEqual(SleepLog.activity(of: state(.light), together: true), .asleep)
+        var awake = state(.awake)
+        awake.inGroup = true
+        XCTAssertEqual(SleepLog.activity(of: awake, together: true), .awake)
+        XCTAssertTrue(SleepLog.isSleep(.together))
+        XCTAssertFalse(SleepLog.isSleep(.closed))
+    }
+
     func testBackgroundIsClosed() {
         var log = SleepLog()
         let t0 = 100 * hour
@@ -92,6 +126,52 @@ final class SleepLogTests: XCTestCase {
         log.record(prev: state(.awake), event: .calledByName, next: state(.awake), now: t0 + 2 * min)
 
         XCTAssertEqual(log.wakes(from: t0, to: t0 + hour), [WakeMark(.voice, at: t0 + min)])
+    }
+
+    func testStrokeWakeIsMarkedLikeVoice() {
+        var log = SleepLog()
+        let t0 = 100 * hour
+        log.open(state: state(.light), now: t0)
+        // なでている間（なで終わりの時刻が決まっている）はまだ寝ている
+        var stroked = state(.light)
+        stroked.strokeEndAt = t0 + min
+        log.record(prev: state(.light), event: .stroke, next: stroked, now: t0 + min - 700)
+        // なで終わりの TICK で起きたら、名前と同じ緑のアイコン
+        XCTAssertTrue(log.record(prev: stroked, event: .tick, next: state(.awake), now: t0 + min))
+        // 寝ていて、なで終わり以外の TICK で起きた（ほかの理由）ときは付けない
+        log.record(prev: state(.awake), event: .tick, next: state(.light), now: t0 + 10 * min)
+        log.record(prev: state(.light), event: .tick, next: state(.awake), now: t0 + 20 * min)
+
+        XCTAssertEqual(log.wakes(from: t0, to: t0 + hour), [WakeMark(.voice, at: t0 + min)])
+    }
+
+    /// 今日寝た時間：0時をまたいで寝ていたら、0時から後の分だけを数える（みんなで寝た時間も入る）
+    func testSleptTotalCountsOnlyInsideRange() {
+        var log = SleepLog()
+        let midnight = 100 * hour
+        var group = state(.light)
+        group.inGroup = true
+        log.open(state: state(.awake), now: midnight - 3 * hour)
+        log.record(prev: state(.awake), event: .tick, next: state(.light), now: midnight - hour)   // 23時に寝る
+        log.record(prev: state(.light), event: .tick, next: state(.awake), now: midnight + 2 * hour) // 2時に起きる
+        log.record(prev: state(.awake), event: .tick, next: group, together: true, now: midnight + 3 * hour)
+        log.record(prev: group, event: .tick, next: state(.awake), now: midnight + 4 * hour)
+
+        XCTAssertEqual(log.sleptTotal(from: midnight, to: midnight + 5 * hour), 3 * hour)
+        XCTAssertEqual(log.total(.together, from: midnight, to: midnight + 5 * hour), hour)
+        // 前の日の分
+        XCTAssertEqual(log.sleptTotal(from: midnight - 24 * hour, to: midnight), hour)
+    }
+
+    /// 23時59分でも、その日の0時からの記録は捨てずに残っている
+    func testDayStaysWithinRetention() {
+        var log = SleepLog()
+        let midnight = 100 * hour
+        log.open(state: state(.light), now: midnight)
+        log.record(prev: state(.light), event: .tick, next: state(.awake), now: midnight + hour)
+        // 過ごし方が変わると古い記録を捨てる
+        log.record(prev: state(.awake), event: .tick, next: state(.light), now: midnight + 24 * hour - min)
+        XCTAssertEqual(log.sleptTotal(from: midnight, to: midnight + 24 * hour - min), hour)
     }
 
     func testOldRecordsArePruned() {

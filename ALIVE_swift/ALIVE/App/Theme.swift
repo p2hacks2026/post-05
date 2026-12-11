@@ -16,13 +16,16 @@ enum Palette {
     static let confusion = Color(hex: 0xC9A0FF)
     static let zzz = Color(hex: 0x6F7B95)
     static let relief = Color(hex: 0xBFE8D6)
+    /// 仲間を探している間の輪（つながったら joy の緑の鎖になる）
+    static let linkSearching = Color(hex: 0x74C99A)
     // 今日の睡眠画面のドーナツ
     static let sleepAwake = Color(hex: 0xFFA552) // 起きている：オレンジ
     static let sleepAsleep = Color(hex: 0x8FD3FF) // 寝ている：水色
+    static let sleepTogether = Color(hex: 0x74C99A) // みんなで寝ている：緑（みんなで作業の輪と同じ緑）
     static let sleepClosed = Color(hex: 0x4A4A52) // 閉じている：グレー
     // 起こした時刻のアイコン（白い丸の上に描く）
     static let wakeLifted = Color(hex: 0xE5484D) // 持ち上げて起こした：赤
-    static let wakeVoice = Color(hex: 0x2FB36A) // 名前を呼んで起こした：緑
+    static let wakeVoice = Color(hex: 0x2FB36A) // 名前を呼んで・なでて起こした：緑
 
     static func tone(_ t: FaceTone) -> Color {
         switch t {

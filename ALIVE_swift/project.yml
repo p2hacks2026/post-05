@@ -40,6 +40,8 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIStatusBarStyle: UIStatusBarStyleLightContent
         INFOPLIST_KEY_NSMicrophoneUsageDescription: "AL!VE が名前を呼ばれたことに気づくために使います。聞き取りは端末の中だけで行い、録音は保存しません。"
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "近くで「みんなで作業」をしている AL!VE を見つけて、つながるために使います。"
+        INFOPLIST_KEY_NSNearbyInteractionUsageDescription: "並べて置いた iPhone との距離を測り、すぐそばにあるときだけつなぐために使います。"
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: "呼びかけの言葉を、端末の中だけで文字にして聞き分けるために使います。音声を外部に送りません。"
         # アプリの画面は縦に固定し、顔だけが重力に合わせて起き直る
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait

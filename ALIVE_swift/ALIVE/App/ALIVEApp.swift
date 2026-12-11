@@ -9,6 +9,10 @@ struct ALIVEApp: App {
 
     init() {
         let store = AppStore()
+        #if DEBUG
+        // 開発中だけ：-debugChoose YES なら、登録を済ませた端末でも顔を選ぶところから始める（実機で確かめるため）
+        if UserDefaults.standard.bool(forKey: "debugChoose") { store.debugRestartOnboarding() }
+        #endif
         _app = State(initialValue: store)
         _engine = State(initialValue: AliveEngine(app: store))
     }

@@ -21,16 +21,34 @@ public struct MotionConfig: Sendable {
     public var stillConfirmMs: Ms = 1500
     /// 平置き判定：重力ベクトルのうち画面法線方向の割合
     public var flatRatio: Double = 0.9
-    /// 軽い揺れ（ピーク）
-    public var lightShakeAcc: Double = 0.7
-    /// 強い揺れ（ピーク）
+    /// 手に持っている間の「弱く揺らす」: 揺れがこの強さを超え直すのが、heldShakeWindowMs のうちに heldShakePeaks 回
+    public var heldShakeAcc: Double = 2.0
+    public var heldShakeWindowMs: Ms = 800
+    public var heldShakePeaks = 3
+    /// 「強く揺らす」: 揺れが strongShakeAcc を超え直すのが、strongShakeWindowMs のうちに strongShakePeaks 回。
+    /// 置いたときの「カタン」のような一度の衝撃では出さず、意図して強く振り続けたときだけ
+    public var strongShakeWindowMs: Ms = 1000
+    public var strongShakePeaks = 4
+    /// 揺れと数えるには、最初と最後の超え直しがこれだけ離れている（一度の衝撃の細かい揺れ返しを数えない）
+    public var shakeMinSpanMs: Ms = 300
+    /// 強い揺れの強さ（m/s^2）
     public var strongShakeAcc: Double = 7
-    /// 持ち上げ：重力方向の加速度
-    public var liftVerticalAcc: Double = 1.1
-    /// 持ち上げ：静止時の姿勢からの傾き変化 (deg)
-    public var liftTiltDeg: Double = 22
-    /// 軽い揺れが続いた場合は持ち上げとみなす (ms)
-    public var sustainedMoveToLiftMs: Ms = 600
+    /// 「強く揺らす」のもう1つの判定: 直近 strongSustainWindowMs のうち strongSustainRatio 以上の時間、
+    /// 揺れが strongShakeAcc を超えていて、超えていた時間が shakeMinSpanMs 以上に広がっている。
+    /// チョップのように弧を描いて振ると、振っている途中は遠心力、振り返しでは急な減速がかかり、
+    /// 揺れの強さがほとんど下がらない（超え直しを数えられない）ため
+    public var strongSustainWindowMs: Ms = 600
+    public var strongSustainRatio: Double = 0.5
+    /// 持ち上げ（手に持った）の判定。置いてある間は、加速の大きさだけでは判定しない
+    /// （机を叩いた振動は強くても一瞬で、ほとんど回らず、置いた向きにぴったり戻るため）。
+    /// ① 置いた向きから liftTiltDeg 以上傾いた状態が liftTiltHoldMs 続いたら持ち上げ
+    public var liftTiltDeg: Double = 10
+    public var liftTiltHoldMs: Ms = 300
+    /// ② 直近 holdWindowMs のうち holdRatio 以上の時間、回転が holdGyro (deg/s) を超えていたら持ち上げ
+    ///   （手は止まっていられないので、そっと水平に持ち上げても小さな回転が続く）
+    public var holdGyro: Double = 4
+    public var holdWindowMs: Ms = 1000
+    public var holdRatio: Double = 0.7
     /// 手に持っている間の傾き検知 (deg / 窓)
     public var tiltDeg: Double = 35
     public var tiltWindowMs: Ms = 600
@@ -45,10 +63,9 @@ public struct MotionConfig: Sendable {
 
 public enum AliveConfig {
     public static let timings = AliveTimings(
-        stillToDrowsyMs: 15 * TimeUnit.sec,
-        drowsyToLightMs: 15 * TimeUnit.sec,
+        stillToDrowsyMs: 5 * TimeUnit.sec,
+        drowsyToLightMs: 5 * TimeUnit.sec,
         lightToDeepMs: 3 * TimeUnit.min,
-        resleepMs: 6 * TimeUnit.sec,
         spontaneousDrowsyMs: 25 * TimeUnit.min
     )
 
@@ -56,29 +73,21 @@ public enum AliveConfig {
     public static let orientReactionAwakeMs: Ms = 750
     public static let orientReactionAsleepMs: Ms = 1600
 
-    /// 寝起きから、目がぱっちり開いて通常に戻るまで（ユーザが決定）
-    public static let groggyMs: Ms = 20 * TimeUnit.sec
-    /// 起きてからこの時間のうちに置かれたら、早めに眠くなる
-    public static let earlyDozeWindowMs: Ms = 60 * TimeUnit.sec
-    /// 前に無理に起こされてからこの時間のうちに、また持ち上げて起こすと怒る（2回目から。ユーザが決定）
-    public static let rudeWakeAngerWindowMs: Ms = 10 * TimeUnit.min
-    /// 眠そうなときに揺られてから、眠りに落ちるまで
-    public static let cradleToSleepMs: Ms = 4 * TimeUnit.sec
-    /// 浅い眠りで弱く揺らしたとき、片目がうっすら開きかける確率
-    public static let peekEyeChance: Double = 0.35
+    /// 名前で起こされて、閉じた目が開くまで。開ききったら喜ぶ（ユーザが決定）
+    public static let slowWakeMs: Ms = 600
+    /// なでられている間、ごく弱い振動（HapticPattern.pat）を出す間隔の下限
+    public static let patIntervalMs: Ms = 250
+    /// 最後のなでからこの時間たったら、なで終わったとする
+    public static let strokeEndMs: Ms = 700
+    /// 寝ているときに触られて、もぞもぞする間隔の下限（連打されても1秒に1回まで）
+    public static let stirIntervalMs: Ms = 1000
     /// 連続タップ：この時間のうちに、この回数タップされたら怒る（ユーザが決定）
     public static let rapidTapWindowMs: Ms = 2 * TimeUnit.sec
     public static let rapidTapsToAnger = 5
-    /// 寝起きは機嫌が悪く、少ない回数で怒る
-    public static let rapidTapsToAngerGroggy = 3
-    /// 眠そうなときになでられて・目を触られてから、眠りに落ちるまで
-    public static let soothedToSleepMs: Ms = 6 * TimeUnit.sec
-    /// 深い眠りでは、名前を1回呼んでも起きない。この時間のうちにもう一度呼ばれたら起きる（ユーザが決定）
-    public static let deepSleepRecallWindowMs: Ms = 30 * TimeUnit.sec
     /// 寝息の1周期（浅い眠り）と、いびきの1周期（深い眠り。呼吸がさらに遅くなる）。音のファイルの長さと同じ
     public static let breathCycleMs: Ms = 4800
     public static let snoreCycleMs: Ms = 6000
-    /// 深い眠りで強く揺らされた・名前を呼ばれたとき、いびきが止まっている時間
+    /// 深い眠りで触られたとき、いびきが止まっている時間
     public static let snoreQuietMs: Ms = 2500
     /// 寝ている間に寝返りを打つ間隔（±15% の揺らぎ）
     public static let rollOverMs: Ms = 45 * TimeUnit.sec
@@ -104,6 +113,7 @@ public func emotionDurationMs(_ e: Emotion) -> Ms {
     case .content: return 1600
     case .squeeze: return 1400
     case .mouthShut: return 1200
+    case .linked: return 2200
     case .neutral: return 0
     }
 }

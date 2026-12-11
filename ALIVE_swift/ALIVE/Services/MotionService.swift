@@ -89,6 +89,11 @@ final class MotionService {
 
         let sample = Self.sample(from: m, t: now)
         for e in classifier.process(sample, muted: muteGuard.isMuted(now: now)) {
+            #if DEBUG
+            // しきい値を実機で合わせるため、持ち上げと判定した理由を出す
+            if e == .lift { print("[motion] lift: \(classifier.lastLiftReason ?? "?")") }
+            if e == .strongShake { print("[motion] strong shake: \(classifier.lastStrongShakeReason ?? "?")") }
+            #endif
             onEvent?(e)
         }
         // 向きは自分の振動の影響を受けにくい（重力成分を見る）のでミュート中も追う
@@ -108,7 +113,8 @@ final class MotionService {
             t: t,
             acc: Vec3(ua.x * G, ua.y * G, ua.z * G),
             accG: Vec3((g.x + ua.x) * G, (g.y + ua.y) * G, (g.z + ua.z) * G),
-            rot: Vec3(r.x * toDeg, r.y * toDeg, r.z * toDeg)
+            rot: Vec3(r.x * toDeg, r.y * toDeg, r.z * toDeg),
+            gravity: Vec3(g.x * G, g.y * G, g.z * G)
         )
     }
 }

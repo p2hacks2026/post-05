@@ -7,10 +7,15 @@ public func nowMs() -> Ms { Date().timeIntervalSince1970 * 1000 }
 
 // MARK: - AL!VE 生命・感情
 
-/// 睡眠の深さ（OS のスリープとは無関係なアプリ内状態）。
-/// groggy は「寝起き」：起こされた直後のぼんやりした状態（起きている側に数える）
+/// 睡眠の深さ（OS のスリープとは無関係なアプリ内状態）
 public enum SleepStage: String, Codable, Sendable {
-    case awake, groggy, drowsy, light, deep
+    case awake, drowsy, light, deep
+
+    /// 知らない値（前の版の「寝起き」groggy など）は起きているとして読む
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = SleepStage(rawValue: raw) ?? .awake
+    }
 }
 
 /// 一時的に表に出る感情
@@ -22,6 +27,8 @@ public enum Emotion: String, Codable, Sendable, CaseIterable {
     case squeeze
     /// 口を触られて、口を閉じて目を開く
     case mouthShut
+    /// 仲間とつながって喜ぶ（顔は喜びと同じ。記号は「!」の代わりに、輪が絡み合った鎖）
+    case linked
 }
 
 /// 画面のどこを触ったか（顔の部位）
@@ -44,12 +51,12 @@ public enum FaceOrientation: String, Codable, Sendable, CaseIterable {
 
 public enum HapticPattern: String, Codable, Sendable, CaseIterable {
     case surprise, anger, joy, question, confusion, relief, dizzy, tap
+    /// なでられるたびの、ごく弱い振動
+    case pat
 }
 
 public enum SoundName: String, Codable, Sendable, CaseIterable {
     case surprise, anger, joy, question, confusion, yawn, relief, dizzy
-    /// 寝起きの、小さな声のぼんやりした返事
-    case mumble
 }
 
 /// 表情（感情）とは別に、顔に一度だけさせる動き。状態は変えず、見た目だけ。
@@ -58,11 +65,9 @@ public enum FaceCue: String, Codable, Sendable, CaseIterable {
     case blink
     /// きょろきょろと声の主を探す
     case lookAround
-    /// 閉じた目がゆっくり開く（名前を呼ばれて起きる）
+    /// 閉じた目が開く（名前を呼ばれて起きる。AliveConfig.slowWakeMs かけて開き、開ききったら喜ぶ）
     case slowWake
-    /// 寝たまま、片目がうっすら開きかけて閉じる
-    case peekEye
-    /// 寝たまま、もぞもぞと体を動かす
+    /// 寝たまま、もぞもぞと体を動かす（寝ているときに触られた）
     case wiggle
     /// 寝返りを打つ（寝ている間、一定の間隔で）
     case rollOver
@@ -99,31 +104,28 @@ public struct AliveState: Equatable, Sendable {
     public var lastActivityAt: Ms
     /// 浅い睡眠に入った時刻
     public var sleepStartedAt: Ms?
-    /// 最後に寝ている状態から起きた（寝起きになった）時刻
-    public var wokeAt: Ms = -.infinity
-    /// 最後に持ち上げるなどして無理に起こされた時刻（何度も起こされたら怒る）
-    public var lastRudeWakeAt: Ms = -.infinity
-    /// 深い眠りのときに、最後に名前を呼ばれた（まだ起きていない）時刻。続けてもう一度呼ばれたら起きる
-    public var lastDeepCallAt: Ms = -.infinity
+    /// なでられている：この時刻までなでられなければ、なで終わったとする（寝ていれば起きて喜ぶ、起きていれば喜ぶ）。
+    /// 0 ならなでられていない
+    public var strokeEndAt: Ms = 0
+    /// なでられて、最後にごく弱く振動した時刻（AliveConfig.patIntervalMs に1回まで）
+    public var lastPatAt: Ms = -.infinity
+    /// 寝ているときに触られて、最後にもぞもぞした時刻（連打されても1秒に1回まで）
+    public var lastStirAt: Ms = -.infinity
     /// 寝息・いびきの周期が始まった時刻（呼吸の動き・音・Zzz をこれにそろえる）
     public var sleepRhythmEpoch: Ms = 0
-    /// この時刻まではいびきが止まっている（強く揺らされた・名前を呼ばれた）。0 なら止まっていない
+    /// この時刻まではいびきが止まっている（触られた）。0 なら止まっていない
     public var snoreQuietUntil: Ms = 0
     /// 浅い眠りから深い眠りに移る時刻（寝息の1回分が終わる切れ目）。0 なら予定なし。
     /// 音と顔は、この時刻ちょうどに寝息からいびきへ切り替える
     public var deepAt: Ms = 0
     /// 次に寝返りを打つ時刻。0 なら予定なし
     public var nextRollAt: Ms = 0
-    /// 眠そうなときに揺られた・なでられた・目を触られたあと、眠りに落ちる時刻。0 なら予定なし
-    public var cradleSleepAt: Ms = 0
     /// 自発的な眠気で眠くなっているか
     public var spontaneousDrowsy = false
     /// 少し遅れて出す反応（驚き→怒り など）
     public var pending: PendingReaction?
     /// アプリがバックグラウンドにある間 true
     public var suspended = false
-    /// 起こされた後、まだ安心させてもらっていない
-    public var needsComfort = false
     public var lastTickAt: Ms
     public var lastYawnAt: Ms = 0
     /// 顔が今向いている向き（表示）
@@ -137,6 +139,12 @@ public struct AliveState: Equatable, Sendable {
     /// 顔に一度だけさせる動き。cueSeq が変わったら、顔は cue の動きをする
     public var cue: FaceCue?
     public var cueSeq = 0
+    /// みんなで作業している（近くの AL!VE とつながっている）。
+    /// この間は、ひとりで眠くなる・眠る流れを止め、みんなで決めた時刻にそろって眠る（GroupSignal）
+    public var inGroup = false
+    /// 仲間を探している（「近くの AL!VE を探す」が ON で、まだ仲間がいない）。
+    /// この間は起きたまま、何にも反応せず、眠くもならない
+    public var searching = false
 
     public init(now: Ms) {
         lastActivityAt = now
@@ -151,16 +159,13 @@ public struct AliveTimings: Equatable, Sendable {
     public var stillToDrowsyMs: Ms
     public var drowsyToLightMs: Ms
     public var lightToDeepMs: Ms
-    /// 起こされた後、置き直して眠り直すまで（短め）
-    public var resleepMs: Ms
     /// 自発的な眠気の間隔
     public var spontaneousDrowsyMs: Ms
 
-    public init(stillToDrowsyMs: Ms, drowsyToLightMs: Ms, lightToDeepMs: Ms, resleepMs: Ms, spontaneousDrowsyMs: Ms) {
+    public init(stillToDrowsyMs: Ms, drowsyToLightMs: Ms, lightToDeepMs: Ms, spontaneousDrowsyMs: Ms) {
         self.stillToDrowsyMs = stillToDrowsyMs
         self.drowsyToLightMs = drowsyToLightMs
         self.lightToDeepMs = lightToDeepMs
-        self.resleepMs = resleepMs
         self.spontaneousDrowsyMs = spontaneousDrowsyMs
     }
 }
@@ -178,6 +183,27 @@ public enum AliveEvent: Equatable, Sendable {
     case orient(FaceOrientation)
     /// 登録した名前で呼ばれた（音声認識。判定はアプリ側で NameMatcher を使う）
     case calledByName
+    /// みんなで作業しているときの合図（つながった・そろって眠る・誰かが起こされた など）
+    case group(GroupSignal)
+}
+
+/// みんなで作業しているときに、ほかの AL!VE とのやりとりから届く合図。
+/// 時刻はすべてこの端末の時計に直してある
+public enum GroupSignal: Equatable, Sendable {
+    /// 近くの AL!VE とつながって、みんなで作業し始めた（最初の1台とつながったとき）
+    case joined
+    /// 最後の1台とのつながりが切れて、ひとりに戻った
+    case left
+    /// 仲間を探し始めた・やめた（true で、寝ていれば起きる）
+    case searching(Bool)
+    /// 新しい仲間とつながった（起きていれば、鎖を出して喜ぶ）
+    case met
+    /// みんなでそろって、あくびをして眠そうになる
+    case drowse
+    /// みんなでそろって眠る。epoch は寝息の周期の始まり、deepAt は深い眠りに移る時刻（全員で同じ）
+    case sleep(epoch: Ms, deepAt: Ms)
+    /// 仲間の誰かが起こされた・抜けた：飛び起きて、きょろきょろする
+    case alarm
 }
 
 // MARK: - 設定

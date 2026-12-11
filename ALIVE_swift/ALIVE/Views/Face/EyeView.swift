@@ -2,7 +2,8 @@ import SwiftUI
 import AliveCore
 
 /// 目のかたち。まばたき・視線・慣性の揺れは親（AliveFaceView）が担当する。
-/// style（ユーザ固有の目の種類）の形のまま、shape（表情）で変化する
+/// style（ユーザ固有の目の種類）の形のまま、shape（表情）で変化する。
+/// Figma の部品の目は、表情ごとに Figma に描かれた形をそのまま描く（FigmaParts）
 struct EyeView: View {
     enum Side { case left, right }
 
@@ -16,12 +17,46 @@ struct EyeView: View {
     var style: EyeStyle = .capsule
     /// 見開いた目の瞳をずらす量（目の基準サイズに対する割合）。画面を見つめるときに、瞳をそちらへ寄せる
     var pupilShift: CGSize = .zero
+    /// 設定画面・今日の睡眠画面を見つめている
+    var staring = false
 
     var body: some View {
         let w = size
         let stroke = max(4, w * 0.16)
-        content(w: w, stroke: stroke)
-            .frame(width: w * 1.3, height: w * 1.5)
+        Group {
+            if style.isFigma {
+                figma(w: w)
+            } else {
+                content(w: w, stroke: stroke)
+            }
+        }
+        .frame(width: w * 1.3, height: w * 1.5)
+    }
+
+    /// Figma の部品の目。Figma の座標 100 を目の基準サイズにする
+    /// （Figma の顔は、目の部品の幅＝左右の目の間隔。アプリの目の間隔は目の基準サイズの約2倍なので、同じ割合になる）
+    @ViewBuilder
+    private func figma(w: CGFloat) -> some View {
+        // プラスの目は、見開き（大きな十字と点）で見つめると崩れて見えるので、通常の十字のまま目ごと寄せる（ユーザが決定）
+        let plainStare = staring && shape == .wide && style == .figmaCross
+        let (key, mirrored) = plainStare ? ("E1", false) : FigmaParts.eyeKey(shape, side: side)
+        let layers = FigmaParts.eye(style, key)
+        let unit = w / 100
+        if plainStare {
+            FigmaPartView(layers: layers, box: FigmaParts.eyeBox, unit: unit, color: color, bg: bg)
+                .offset(x: pupilShift.width * w, y: pupilShift.height * w)
+        } else if key == "E10" {
+            // うず巻き目は、くるくる回す（コードで描く目と同じ速さ・向き）
+            TimelineView(.animation) { ctx in
+                let t = ctx.date.timeIntervalSinceReferenceDate
+                let deg = (t.truncatingRemainder(dividingBy: 0.9) / 0.9) * 360 * (side == .right ? -1 : 1)
+                FigmaPartView(layers: layers, box: FigmaParts.eyeBox, unit: unit, color: color, bg: bg, spin: .degrees(deg))
+            }
+        } else {
+            FigmaPartView(layers: layers, box: FigmaParts.eyeBox, unit: unit, color: color, bg: bg,
+                          pupilShift: CGSize(width: pupilShift.width * 100, height: pupilShift.height * 100))
+                .scaleEffect(x: mirrored ? -1 : 1, y: 1)
+        }
     }
 
     /// ロボットの目は、閉じた目・笑った目も角ばった線にする
@@ -127,6 +162,8 @@ struct EyeView: View {
                 .rotationEffect(.degrees(side == .left ? -16 : 16))
         case .ring:
             Circle().strokeBorder(color, lineWidth: w * 0.24).frame(width: w * 1.05, height: w * 1.05)
+        default:
+            EmptyView()   // Figma の部品は figma(w:) で描く
         }
     }
 }
@@ -137,6 +174,7 @@ extension EyeStyle {
         switch self {
         case .capsule, .round, .oval, .bead, .robot, .droopy: return true
         case .cat, .led, .sparkle, .ring: return false
+        default: return false   // Figma の部品は、見開いた目の瞳も Figma に描かれている
         }
     }
 }
