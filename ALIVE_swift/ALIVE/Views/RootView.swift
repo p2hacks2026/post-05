@@ -102,6 +102,9 @@ struct RootView: View {
           }
           .ignoresSafeArea()
         }
+        // キーボード（設定画面のニックネーム）が出ても余白に数えない。
+        // 数えると safeAreaInsets の下がキーボードの高さだけ増え、画面の大きさや顔の位置がすべて崩れる
+        .ignoresSafeArea(.keyboard)
         .tint(Palette.text)
         // 集中の邪魔にならないよう、時刻・Wi-Fi・電池などのステータスバーは出さない
         .statusBarHidden(true)
