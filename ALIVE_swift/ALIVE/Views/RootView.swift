@@ -460,7 +460,7 @@ struct RootView: View {
     // MARK: スワイプ
 
     /// 画面の座標の動きを、顔の座標の動きに直す
-    private static func toFace(_ v: CGSize, _ o: FaceOrientation) -> CGSize {
+    static func toFace(_ v: CGSize, _ o: FaceOrientation) -> CGSize {
         let th = o.degrees * Double.pi / 180
         let c = CGFloat(cos(th)), s = CGFloat(sin(th))
         return CGSize(width: v.width * c + v.height * s, height: -v.width * s + v.height * c)

@@ -17,8 +17,6 @@ struct EyeView: View {
     var style: EyeStyle = .capsule
     /// 見開いた目の瞳をずらす量（目の基準サイズに対する割合）。画面を見つめるときに、瞳をそちらへ寄せる
     var pupilShift: CGSize = .zero
-    /// 寝たまま片目がうっすら開きかけている（開くのは画面の右側の目）
-    var peeking = false
     /// 設定画面・今日の睡眠画面を見つめている
     var staring = false
 
@@ -35,16 +33,13 @@ struct EyeView: View {
         .frame(width: w * 1.3, height: w * 1.5)
     }
 
-    /// コードで描く目の表情（うっすら開きかけるのは右側の目。半目にする）
-    private var drawnShape: EyeShape { peeking && side == .right ? .half : shape }
-
     /// Figma の部品の目。Figma の座標 100 を目の基準サイズにする
     /// （Figma の顔は、目の部品の幅＝左右の目の間隔。アプリの目の間隔は目の基準サイズの約2倍なので、同じ割合になる）
     @ViewBuilder
     private func figma(w: CGFloat) -> some View {
         // プラスの目は、見開き（大きな十字と点）で見つめると崩れて見えるので、通常の十字のまま目ごと寄せる（ユーザが決定）
         let plainStare = staring && shape == .wide && style == .figmaCross
-        let (key, mirrored) = plainStare ? ("E1", false) : FigmaParts.eyeKey(shape, side: side, peeking: peeking)
+        let (key, mirrored) = plainStare ? ("E1", false) : FigmaParts.eyeKey(shape, side: side)
         let layers = FigmaParts.eye(style, key)
         let unit = w / 100
         if plainStare {
@@ -70,7 +65,7 @@ struct EyeView: View {
     @ViewBuilder
     private func content(w: CGFloat, stroke: CGFloat) -> some View {
         let line = StrokeStyle(lineWidth: stroke, lineCap: angular ? .square : .round, lineJoin: angular ? .miter : .round)
-        switch drawnShape {
+        switch shape {
         case .dizzy:
             DizzyEye(color: color, lineWidth: stroke * 0.58, reverse: side == .right)
                 .frame(width: w * 1.3, height: w * 1.3)

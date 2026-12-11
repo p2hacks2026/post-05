@@ -70,6 +70,9 @@ final class HapticsService {
                     Beat(at: 0.7, intensity: 0.2, sharpness: 0.1)]
         case .tap:
             return [Beat(at: 0, intensity: 0.3, sharpness: 0.8)]
+        case .pat:
+            // なでられるたびの、ごく弱く柔らかい振動
+            return [Beat(at: 0, intensity: 0.15, sharpness: 0.15)]
         }
     }
 

@@ -34,7 +34,7 @@ public enum FaceMood: String, Sendable {
     case content, squeeze, mouthShut
     /// 仲間とつながった
     case linked
-    case deepSleep, lightSleep, drowsy, groggy, normal
+    case deepSleep, lightSleep, drowsy, normal
 
     public var label: String {
         switch self {
@@ -54,7 +54,6 @@ public enum FaceMood: String, Sendable {
         case .deepSleep: return "深い睡眠"
         case .lightSleep: return "浅い睡眠"
         case .drowsy: return "眠気"
-        case .groggy: return "寝起き"
         case .normal: return "通常"
         }
     }
@@ -73,6 +72,8 @@ public struct FaceSpec: Equatable, Sendable {
     public var mood: FaceMood
     /// 眉の動き（眉がある見た目のときだけ使う）
     public var brow: BrowPose {
+        // 寝たまま、なでられて気持ちよさそう
+        if asleep && mood == .content { return .relaxed }
         switch mood {
         case .surprise, .mouthShut: return .high
         case .anger: return .angry
@@ -80,7 +81,7 @@ public struct FaceSpec: Equatable, Sendable {
         case .confusion, .dizzy: return .worried
         case .question: return .quizzical
         case .squeeze: return .squeezed
-        case .sleepTalk, .yawn, .deepSleep, .lightSleep, .drowsy, .groggy: return .relaxed
+        case .sleepTalk, .yawn, .deepSleep, .lightSleep, .drowsy: return .relaxed
         case .normal: return .neutral
         }
     }
@@ -111,11 +112,11 @@ public enum FaceDeriver {
         case .dizzy: return spec(.dizzy, .wavy, nil, .confusion, .dizzy, lively: false)
         case .sleepy: return spec(.half, .yawn, nil, .zzz, .yawn, lively: false)
         case .relief: return spec(.soft, .smile, nil, .relief, .relief)
-        case .content: return spec(.happy, .smile, nil, .joy, .content, lively: false)
-        case .squeeze:
-            // 眠そうなら、目を閉じたまま開かない
-            if sleep == .drowsy { return spec(.closed, .flat, nil, .zzz, .squeeze, lively: false) }
-            return spec(.squeeze, .shut, nil, .text, .squeeze, lively: false)
+        case .content:
+            // 寝ているときになでられたら、目を閉じたまま口元がゆるむ
+            if asleep { return spec(.closed, .smile, sleep == .deep ? .zzz : .z, .zzz, .content, lively: false) }
+            return spec(.happy, .smile, nil, .joy, .content, lively: false)
+        case .squeeze: return spec(.squeeze, .shut, nil, .text, .squeeze, lively: false)
         case .mouthShut: return spec(.wide, .shut, nil, .text, .mouthShut, lively: false)
         // 記号は顔の側（アプリ）が、輪が絡み合った鎖として描く
         case .linked: return spec(.happy, .big, nil, .joy, .linked, lively: false)
@@ -126,8 +127,6 @@ public enum FaceDeriver {
         case .deep: return spec(.closed, .snore, .zzz, .zzz, .deepSleep)
         case .light: return spec(.closed, .flat, .z, .zzz, .lightSleep)
         case .drowsy: return spec(.half, .flat, nil, .zzz, .drowsy, lively: false)
-        // 寝起き：画面は明るいが、目はまだ半分。まばたきはする（ぼんやり）
-        case .groggy: return spec(.half, .calm, nil, .text, .groggy)
         case .awake: break
         }
         return spec(.open, .calm, nil, .text, .normal)

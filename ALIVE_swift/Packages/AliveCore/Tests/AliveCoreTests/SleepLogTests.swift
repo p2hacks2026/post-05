@@ -41,7 +41,7 @@ final class SleepLogTests: XCTestCase {
         log.refresh(state: me, together: false, now: t0 + 30 * min)
         // 自分も飛び起きた
         var woke = me
-        woke.sleep = .groggy
+        woke.sleep = .awake
         log.record(prev: me, event: .group(.alarm), next: woke, together: false, now: t0 + 31 * min)
         XCTAssertEqual(log.timeline(from: t0, to: t0 + hour), [
             ActivitySegment(.asleep, t0, t0 + 5 * min),

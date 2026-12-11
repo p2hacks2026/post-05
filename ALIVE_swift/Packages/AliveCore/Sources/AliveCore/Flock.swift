@@ -3,8 +3,8 @@ import Foundation
 // MARK: - みんなで作業（近くの AL!VE 同士がつながり、そろって眠る）
 //
 // 仕様書にない機能（チームに確認する）。流れ：
-//   1. 全員が端末を机に置いて 15 秒たつと、全員が同時にあくびをする（drowse）
-//   2. さらに 15 秒で、全員が同時に眠る（sleep）。寝息の周期・深い眠りに移る時刻も全員で同じ
+//   1. 全員が端末を机に置いて 5 秒たつと、全員が同時にあくびをする（drowse）
+//   2. さらに 5 秒で、全員が同時に眠る（sleep）。寝息の周期・深い眠りに移る時刻も全員で同じ
 //   3. 誰かの AL!VE が起こされる・誰かが抜けると、ほかの全員が飛び起きる（alarm）
 //
 // 眠る時刻は「リーダー」（いちばん小さい ID の端末）が決めて全員に配る（FlockPlan）。
@@ -93,8 +93,10 @@ public enum FlockMessage: Codable, Equatable, Sendable {
     case status(FlockStatus)
     case plan(FlockPlan)
     case cancelPlan(id: String)
-    /// 自分の AL!VE が起こされた
+    /// 自分の AL!VE が起こされた（持ち上げた・回した＝誘惑に負けた）。受けた仲間は飛び起きる
     case woke(name: String)
+    /// 自分の AL!VE を名前・なでるで起こした（作業を終えた）。受けた仲間は眠ったまま、知らせだけ出す
+    case finished
     /// みんなで作業するのをやめる・アプリを裏に回す
     case leaving(name: String)
     /// 時計のずれを測る（t0: 送り手の時刻、t1: 受け手の時刻）
@@ -139,7 +141,7 @@ public enum Flock {
 
     /// 全員（自分を含む）の様子から、そろって眠る予定を作る。今は眠れないなら nil。
     ///
-    /// - まだ寝ていない全員が机に置かれていたら、最後に置かれた時刻から 15 秒であくび、さらに 15 秒で眠る
+    /// - まだ寝ていない全員が机に置かれていたら、最後に置かれた時刻から 5 秒であくび、さらに 5 秒で眠る
     /// - すでに寝ている仲間がいれば（途中で加わったとき）、その寝息の周期に合わせて眠る
     public static func plan(members: [FlockMember], now: Ms, timings: AliveTimings) -> FlockPlan? {
         guard members.count >= 2 else { return nil }

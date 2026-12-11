@@ -56,13 +56,13 @@ final class GroupSignalTests: XCTestCase {
         XCTAssertEqual(s.sleepRhythmEpoch, 212_400)
     }
 
-    /// 眠そうなときに揺らしても・なでても、ひとりだけ先に眠らない（ゆりかごは使わない）
-    func testNoCradleInGroup() {
+    /// 眠そうなときになでられたら、眠気が覚める。ひとりだけ先に眠らない
+    func testStrokeWhileDrowsyInGroupWakesAndDoesNotSleepAlone() {
         var s = feed(AliveState(now: 0), [(.group(.joined), 0), (.motion(.placed), 0), (.group(.drowse), 15_000)])
-        s = feed(s, [(.motion(.lightShake), 16_000), (.stroke, 16_500)])
+        s = feed(s, [(.stroke, 16_500)])
+        XCTAssertEqual(s.sleep, .awake)
         s = feed(s, ticks(16_500, 40_000))
-        XCTAssertEqual(s.sleep, .drowsy)
-        XCTAssertEqual(s.cradleSleepAt, 0)
+        XCTAssertFalse(s.isAsleep)
     }
 
     /// あくびの後に持ち上げられたら、その子だけ起きる
@@ -72,20 +72,18 @@ final class GroupSignalTests: XCTestCase {
         XCTAssertEqual(s.sleep, .awake)
     }
 
-    /// 仲間が起こされたら、飛び起きてきょろきょろする（寝起き）
+    /// 仲間が起こされたら、飛び起きてきょろきょろする（寝起きを通らず通常）
     func testAlarmWakesSleeper() {
         var s = feed(AliveState(now: 0), [(.group(.joined), 0), (.motion(.placed), 0), (.group(.drowse), 15_000),
                                          (.group(.sleep(epoch: 30_000, deepAt: 212_400)), 30_000)])
         let seq = s.cueSeq
         let r = reduce(s, .group(.alarm), 60_000)
         s = r.state
-        XCTAssertEqual(s.sleep, .groggy)
+        XCTAssertEqual(s.sleep, .awake)
         XCTAssertEqual(s.emotion, .surprise)
         XCTAssertEqual(s.cue, .lookAround)
         XCTAssertEqual(s.cueSeq, seq + 1)
         XCTAssertTrue(r.effects.contains(.haptic(.surprise)))
-        // 自分が無理に起こされたわけではないので、次に持ち上げられても怒りやすくはならない
-        XCTAssertEqual(s.lastRudeWakeAt, -.infinity)
         XCTAssertEqual(s.stillSince, 60_000)
     }
 
@@ -159,7 +157,7 @@ final class FlockPlanTests: XCTestCase {
     func testPlanIDStable() throws {
         let ms = [member("a", .awake, still: 1000), member("b", .awake, still: 2000)]
         let p1 = try XCTUnwrap(Flock.plan(members: ms, now: 3000, timings: T))
-        let p2 = try XCTUnwrap(Flock.plan(members: ms, now: 9000, timings: T))
+        let p2 = try XCTUnwrap(Flock.plan(members: ms, now: 4000, timings: T))
         XCTAssertEqual(p1, p2)
         let moved = [member("a", .awake, still: 1000), member("b", .awake, still: 8000)]
         let p3 = try XCTUnwrap(Flock.plan(members: moved, now: 9000, timings: T))
