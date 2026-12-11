@@ -24,13 +24,6 @@ struct SettingsView: View {
             nicknameRow
             toggleRow("近くの AL!VE を探す", searchBinding)
             note(groupNote, warning: needNickname)
-            #if DEBUG
-            // 開発中のビルドだけ：UWB が動かないシミュレータで試すため
-            Toggle(isOn: Bindable(engine.group).skipDistance) {
-                Text("距離を確かめずに名前を出す（デバッグ）").font(.system(size: 13)).foregroundStyle(Palette.textDim)
-            }
-            .frame(minHeight: 36)
-            #endif
             Spacer(minLength: 0)
         }
         .frame(maxWidth: 520)
@@ -105,7 +98,7 @@ struct SettingsView: View {
                 ? "\(count)人でつながっています。誰かが起こすと、みんな起きます。"
                 : "\(count)人でつながっています。誰かが起こすと、みんな起きます。加わりたい人があなたの名前をタップすると、その人の名前が出ます。"
         }
-        if !GroupService.canMeasureDistance && !group.skipDistance {
+        if !GroupService.canMeasureDistance {
             return "この iPhone は距離を測れないため、つながれません。"
         }
         return "探しています。顔のまわりに出た名前をタップしてください。相手もあなたの名前をタップするとつながります。"

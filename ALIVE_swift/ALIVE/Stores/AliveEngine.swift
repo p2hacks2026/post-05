@@ -114,12 +114,6 @@ final class AliveEngine {
         // スタート画面の間は、揺らしたり時間が経ったりしても反応しない（名前の登録に集中してもらう）
         if app.onboarded { startLiving() }
         #if DEBUG
-        // 開発中だけ：起動オプション -groupAutoJoin YES で、距離を確かめずに探し始める（シミュレータ2台で試すため）
-        if app.onboarded, UserDefaults.standard.bool(forKey: "groupAutoJoin") {
-            if app.nickname.isEmpty { setNickname("テスト") }
-            group.skipDistance = true
-            setGroupSearching(true)
-        }
         installDebugHooks()
         #endif
     }

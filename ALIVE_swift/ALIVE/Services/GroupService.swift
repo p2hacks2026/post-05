@@ -54,10 +54,6 @@ final class GroupService: NSObject {
     private(set) var farewell: (bubble: PairingBubble, seq: Int)?
     /// 浮かべる名前を決め直すための時刻（タップの時間切れを画面に伝える）
     private(set) var clock: Ms = nowMs()
-    /// 開発中だけ：距離を確かめずに、つながった相手をすぐ 1m 以内とみなす（UWB が動かないシミュレータで試すため）
-    var skipDistance = false {
-        didSet { if skipDistance { for id in peers.keys where !members.contains(id) { measured(id, 0) } } }
-    }
 
     /// この端末の ID（アプリを起動するたびに作り直す）
     let myID: String
@@ -340,7 +336,7 @@ final class GroupService: NSObject {
         peers[id] = nowMs()
         // 距離を測る準備をして、鍵をあいさつに添える（名前はまだ送らない）
         var token: Data?
-        if !skipDistance, Self.canMeasureDistance, !members.contains(id) {
+        if Self.canMeasureDistance, !members.contains(id) {
             let ni = NISession()
             ni.delegate = self
             distance[id] = ni
@@ -360,8 +356,6 @@ final class GroupService: NSObject {
         }
         if vouched.contains(id) {
             pair(id)
-        } else if skipDistance {
-            measured(id, 0)
         }
     }
 
