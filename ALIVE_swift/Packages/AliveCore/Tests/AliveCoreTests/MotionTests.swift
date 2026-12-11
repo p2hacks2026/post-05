@@ -107,6 +107,26 @@ final class MotionClassifierTests: XCTestCase {
         XCTAssertTrue(r.events.contains(.strongShake))
     }
 
+    func testChopSwingWithoutDipsIsStrongShake() {
+        let c = MotionClassifier()
+        // チョップのように弧を描いて前後に振る：揺れの強さが 7 を下回らないまま、向きだけ入れ替わる
+        let r = feed(c, from: 0, for: 900) { t in
+            let fwd = Int(t / 150) % 2 == 0
+            return sample(t, acc: fwd ? Vec3(0, 9, 6) : Vec3(0, -8, 7), accG: UPRIGHT_G, rot: Vec3(250, 0, 0))
+        }
+        XCTAssertTrue(r.events.contains(.strongShake))
+        XCTAssertTrue(c.lastStrongShakeReason?.hasPrefix("sustained") == true)
+    }
+
+    func testQuickLiftJoltIsNotStrongShake() {
+        let c = MotionClassifier()
+        // すばやく持ち上げた瞬間の強い加速（0.2秒）では、強い揺れにしない
+        let r = feed(c, from: 0, for: 1500) { t in
+            sample(t, acc: t < 200 ? Vec3(0, 12, 0) : Vec3(0, 0.5, 0), accG: UPRIGHT_G, rot: Vec3(30, 0, 0))
+        }
+        XCTAssertFalse(r.events.contains(.strongShake))
+    }
+
     func testClunkWhenPuttingDownIsNotShake() {
         let c = MotionClassifier()
         // 置いたときの「カタン」：強い衝撃が1回と、すぐ収まる揺れ返し

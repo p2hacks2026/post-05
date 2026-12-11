@@ -25,7 +25,7 @@ enum Palette {
     static let sleepClosed = Color(hex: 0x4A4A52) // 閉じている：グレー
     // 起こした時刻のアイコン（白い丸の上に描く）
     static let wakeLifted = Color(hex: 0xE5484D) // 持ち上げて起こした：赤
-    static let wakeVoice = Color(hex: 0x2FB36A) // 名前を呼んで起こした：緑
+    static let wakeVoice = Color(hex: 0x2FB36A) // 名前を呼んで・なでて起こした：緑
 
     static func tone(_ t: FaceTone) -> Color {
         switch t {

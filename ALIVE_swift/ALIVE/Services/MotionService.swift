@@ -92,6 +92,7 @@ final class MotionService {
             #if DEBUG
             // しきい値を実機で合わせるため、持ち上げと判定した理由を出す
             if e == .lift { print("[motion] lift: \(classifier.lastLiftReason ?? "?")") }
+            if e == .strongShake { print("[motion] strong shake: \(classifier.lastStrongShakeReason ?? "?")") }
             #endif
             onEvent?(e)
         }

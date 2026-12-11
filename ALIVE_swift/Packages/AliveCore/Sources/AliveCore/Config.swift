@@ -33,6 +33,12 @@ public struct MotionConfig: Sendable {
     public var shakeMinSpanMs: Ms = 300
     /// 強い揺れの強さ（m/s^2）
     public var strongShakeAcc: Double = 7
+    /// 「強く揺らす」のもう1つの判定: 直近 strongSustainWindowMs のうち strongSustainRatio 以上の時間、
+    /// 揺れが strongShakeAcc を超えていて、超えていた時間が shakeMinSpanMs 以上に広がっている。
+    /// チョップのように弧を描いて振ると、振っている途中は遠心力、振り返しでは急な減速がかかり、
+    /// 揺れの強さがほとんど下がらない（超え直しを数えられない）ため
+    public var strongSustainWindowMs: Ms = 600
+    public var strongSustainRatio: Double = 0.5
     /// 持ち上げ（手に持った）の判定。置いてある間は、加速の大きさだけでは判定しない
     /// （机を叩いた振動は強くても一瞬で、ほとんど回らず、置いた向きにぴったり戻るため）。
     /// ① 置いた向きから liftTiltDeg 以上傾いた状態が liftTiltHoldMs 続いたら持ち上げ

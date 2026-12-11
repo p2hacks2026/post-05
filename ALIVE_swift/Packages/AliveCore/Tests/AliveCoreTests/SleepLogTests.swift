@@ -128,6 +128,23 @@ final class SleepLogTests: XCTestCase {
         XCTAssertEqual(log.wakes(from: t0, to: t0 + hour), [WakeMark(.voice, at: t0 + min)])
     }
 
+    func testStrokeWakeIsMarkedLikeVoice() {
+        var log = SleepLog()
+        let t0 = 100 * hour
+        log.open(state: state(.light), now: t0)
+        // なでている間（なで終わりの時刻が決まっている）はまだ寝ている
+        var stroked = state(.light)
+        stroked.strokeEndAt = t0 + min
+        log.record(prev: state(.light), event: .stroke, next: stroked, now: t0 + min - 700)
+        // なで終わりの TICK で起きたら、名前と同じ緑のアイコン
+        XCTAssertTrue(log.record(prev: stroked, event: .tick, next: state(.awake), now: t0 + min))
+        // 寝ていて、なで終わり以外の TICK で起きた（ほかの理由）ときは付けない
+        log.record(prev: state(.awake), event: .tick, next: state(.light), now: t0 + 10 * min)
+        log.record(prev: state(.light), event: .tick, next: state(.awake), now: t0 + 20 * min)
+
+        XCTAssertEqual(log.wakes(from: t0, to: t0 + hour), [WakeMark(.voice, at: t0 + min)])
+    }
+
     /// 今日寝た時間：0時をまたいで寝ていたら、0時から後の分だけを数える（みんなで寝た時間も入る）
     func testSleptTotalCountsOnlyInsideRange() {
         var log = SleepLog()

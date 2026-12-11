@@ -82,8 +82,12 @@ public final class MotionClassifier {
     /// 同じく、strongShakeAcc を超え直した時刻
     private var strongPeaks: [Ms] = []
     private var aboveStrong = false
+    /// 手に持っている間の、揺れが strongShakeAcc を超えていたかの記録（強い揺れが続いたかを見る）
+    private var strongHistory: [(t: Ms, above: Bool)] = []
     /// 最後に持ち上げと判定した理由（開発中のログ用）
     public private(set) var lastLiftReason: String?
+    /// 最後に強い揺れと判定した理由（開発中のログ用）
+    public private(set) var lastStrongShakeReason: String?
 
     public init(config: MotionConfig = .standard) {
         cfg = config
@@ -101,6 +105,7 @@ public final class MotionClassifier {
         aboveShake = false
         strongPeaks = []
         aboveStrong = false
+        strongHistory = []
         gravityHistory = []
         stillEmitted = false
     }
@@ -185,12 +190,20 @@ public final class MotionClassifier {
         }
         shakePeaks.removeAll { s.t - $0 > c.heldShakeWindowMs }
         strongPeaks.removeAll { s.t - $0 > c.strongShakeWindowMs }
+        strongHistory.append((t: s.t, above: dyn >= c.strongShakeAcc))
+        while let first = strongHistory.first, s.t - first.t > c.strongSustainWindowMs {
+            strongHistory.removeFirst()
+        }
         /// 超え直しが n 回以上あり、一度の衝撃ではない（時間に広がっている）
         func shaking(_ peaks: [Ms], _ n: Int) -> Bool {
             peaks.count >= n && (peaks.last ?? 0) - (peaks.first ?? 0) >= c.shakeMinSpanMs
         }
 
         if shaking(strongPeaks, c.strongShakePeaks) {
+            lastStrongShakeReason = "peaks \(strongPeaks.count)"
+            fire(.strongShake, s.t, &out)
+        } else if let ratio = sustainedStrongRatio() {
+            lastStrongShakeReason = String(format: "sustained %.0f%%", ratio * 100)
             fire(.strongShake, s.t, &out)
         } else if shaking(shakePeaks, c.heldShakePeaks) {
             fire(.lightShake, s.t, &out)
@@ -216,6 +229,18 @@ public final class MotionClassifier {
         return out
     }
 
+    /// 強い揺れが続いていれば、超えていた時間の割合を返す（続いていなければ nil）。
+    /// 一度の衝撃（置いたときの「カタン」・すばやく持ち上げた瞬間）は短いので当たらない
+    private func sustainedStrongRatio() -> Double? {
+        let c = cfg
+        guard let first = strongHistory.first, let last = strongHistory.last,
+              last.t - first.t >= c.strongSustainWindowMs * 0.9 else { return nil }
+        let above = strongHistory.filter(\.above)
+        guard let a = above.first, let b = above.last, b.t - a.t >= c.shakeMinSpanMs else { return nil }
+        let ratio = Double(above.count) / Double(strongHistory.count)
+        return ratio >= c.strongSustainRatio ? ratio : nil
+    }
+
     /// 手に持たれた：休息状態を出て、持ち上げを返す
     private func lift(_ t: Ms, _ reason: String, _ out: inout [MotionEvent]) -> [MotionEvent] {
         leaveRest()
@@ -233,6 +258,7 @@ public final class MotionClassifier {
         aboveShake = false
         strongPeaks = []
         aboveStrong = false
+        strongHistory = []
         quietSince = nil
         stillEmitted = false
     }
