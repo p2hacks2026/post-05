@@ -479,7 +479,7 @@ final class GroupService: NSObject {
         case .leaving:
             leftIDs.insert(id)
             removeMember(id, .left)
-        case .status, .plan, .cancelPlan, .woke:
+        case .status, .plan, .cancelPlan, .woke, .finished:
             guard members.contains(id) else { return }
             onMessage?(id, message)
         }

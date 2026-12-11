@@ -67,7 +67,7 @@ final class BodyPhysics {
         offsets = BodyOffsets()
     }
 
-    /// タップしたときに顔を押し込む。strength は 1 が通常（寝起きは控えめ）
+    /// タップしたときに顔を押し込む。strength は 1 が通常
     func poke(strength: Double = 1) {
         pendingPoke = config.pokeSpeed * width * strength
     }

@@ -215,6 +215,23 @@ final class AliveEngine {
             sleepChanged()
         }
         groupAfter(event: event, prev: prev, now: now)
+        scheduleStrokeEnd()
+    }
+
+    /// 寝ているときになでられたら、なで終わりの時刻ちょうどに TICK を送る（寝ている間の TICK は1秒おきで、遅れるため）
+    @ObservationIgnored private var strokeEndTask: Task<Void, Never>?
+    @ObservationIgnored private var scheduledStrokeEndAt: Ms = 0
+    private func scheduleStrokeEnd() {
+        let at = alive.strokeEndAt
+        guard at != scheduledStrokeEndAt else { return }
+        scheduledStrokeEndAt = at
+        strokeEndTask?.cancel()
+        guard at != 0 else { return }
+        strokeEndTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(Int(max(0, at - nowMs()) + 10)))
+            guard let self, !Task.isCancelled else { return }
+            self.dispatch(.tick)
+        }
     }
 
     /// 今日の睡眠画面のための記録。過ごし方が変わったときと、1分ごとに保存する
@@ -326,8 +343,9 @@ final class AliveEngine {
     // MARK: みんなで作業する
     //
     // 仕様書にない機能（チームに確認する）。
-    //   - 全員が机に置いて 15 秒でそろってあくび、さらに 15 秒でそろって眠る（予定はリーダーが配る）
-    //   - 寝ている子が起こされる（持ち上げる・回す・名前を呼ぶ）と、仲間が全員飛び起きて知らせが出る
+    //   - 全員が机に置いて 5 秒でそろってあくび、さらに 5 秒でそろって眠る（予定はリーダーが配る）
+    //   - 寝ている子が持ち上げられる・回される（誘惑に負けた）と、仲間が全員飛び起きて知らせが出る
+//   - 寝ている子を名前・なでるで起こした（作業を終えた）ときは、仲間は眠ったまま「「ニックネーム」が作業を終えたようだ…」と出る
     //   - 寝ている子が抜ける（トグルを OFF・アプリを裏に回す・離れて切れる）と、同じく飛び起きる
 
     /// 状態が変わったあとに、仲間に知らせる・予定を進める
@@ -342,10 +360,17 @@ final class AliveEngine {
         default:
             break
         }
-        // 寝ているところを起こされた：仲間を起こす
-        if prev.isAsleep, !alive.isAsleep, Self.wakesFlock(event) {
-            selfWokeAt = now
-            group.send(.woke(name: app.callName.display))
+        // 寝ているところを起こされた。持ち上げ・回す（誘惑に負けた）なら仲間を起こす。
+        // 名前・なでる（作業を終えた）なら、仲間は眠ったままで、知らせだけ出してもらう。
+        // なでて起こしたときは、なで終わりの TICK で起きる
+        if prev.isAsleep, !alive.isAsleep {
+            let wokeByStroke = event == .tick && prev.strokeEndAt != 0 && alive.strokeEndAt == 0
+            if Self.wakesFlock(event) {
+                selfWokeAt = now
+                group.send(.woke(name: app.callName.display))
+            } else if event == .calledByName || wokeByStroke {
+                group.send(.finished)
+            }
         }
         sendStatusIfChanged()
         if event == .tick {
@@ -361,10 +386,10 @@ final class AliveEngine {
         }
     }
 
-    /// 仲間も起こす起こし方（持ち上げる・回す・名前を呼ぶ）
+    /// 仲間も起こす起こし方（持ち上げる・回す＝誘惑に負けた）
     private static func wakesFlock(_ event: AliveEvent) -> Bool {
         switch event {
-        case .motion(.lift), .motion(.spin), .calledByName: return true
+        case .motion(.lift), .motion(.spin): return true
         default: return false
         }
     }
@@ -450,6 +475,11 @@ final class AliveEngine {
             if myPlanID == planID { cancelMyPlan() }
         case .woke(let name):
             alarm(notice: notice(id, name: name, "起きたようだ…"))
+        case .finished:
+            // 仲間が作業を終えた：起こさず、知らせだけ出す
+            let nick = group.nicknames[id] ?? ""
+            let who = nick.isEmpty ? "『\(group.names[id] ?? CallName.standard.display)』が" : "「\(nick)」が"
+            show(GroupNotice(owner: nil, name: who, predicate: "作業を終えたようだ…"))
         default:
             break
         }
@@ -462,7 +492,11 @@ final class AliveEngine {
         let now = nowMs()
         // 同じ呼びかけで自分も起きたなら、知らせは出さない。続けて届いた知らせは1つにまとめる
         guard now - selfWokeAt >= Self.selfWakeQuietMs, now - lastNoticeAt >= Self.noticeMergeMs else { return }
-        lastNoticeAt = now
+        show(notice)
+    }
+
+    private func show(_ notice: GroupNotice) {
+        lastNoticeAt = nowMs()
         var next = notice
         next.seq = (groupNotice?.seq ?? 0) + 1
         groupNotice = next

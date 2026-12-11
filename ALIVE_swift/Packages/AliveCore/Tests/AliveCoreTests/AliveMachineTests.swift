@@ -69,103 +69,155 @@ final class AliveMachineTests: XCTestCase {
         XCTAssertEqual(r.s.sleep, .awake)
     }
 
-    func testLiftWhileAsleepSurprisesThenAngerOrConfusion() {
+    func testLiftWhileAsleepSurprisesThenAnger() {
         let asleep = sleepAt(0)
         let now = asleep.lastTickAt + 100
         let r = AliveMachine.reduce(asleep, .motion(.lift), now: now, timings: T, rand: mid)
-        XCTAssertEqual(r.state.sleep, .groggy)
+        // 寝起きを通らず、すぐ通常
+        XCTAssertEqual(r.state.sleep, .awake)
         XCTAssertEqual(r.state.emotion, .surprise)
         // 最重要演出：同じ瞬間に 驚き・強い振動・鳴き声
         XCTAssertTrue(r.effects.contains(.haptic(.surprise)))
         XCTAssertTrue(r.effects.contains(.sound(.surprise)))
-        XCTAssertNotNil(r.state.pending)
         XCTAssertEqual(FaceDeriver.derive(emotion: r.state.emotion, sleep: r.state.sleep).symbol, .bang)
 
+        // 浅い眠りから、1回目でも怒る
         let after = play(r.state, [Step(event: .tick, now: r.state.pending!.at)])
-        XCTAssertEqual(after.s.emotion, .confusion) // 初めて起こされたので戸惑う
-        XCTAssertEqual(after.s.sleep, .groggy)
-        XCTAssertTrue(after.effects.contains { if case .haptic = $0 { return true }; return false })
+        XCTAssertEqual(after.s.emotion, .anger)
+        XCTAssertEqual(after.s.sleep, .awake)
+        XCTAssertEqual(after.effects, [.haptic(.anger), .sound(.anger)])
     }
 
     func testLiftFromDeepSleepIsAnger() {
-        let s = sleepAt(0)
         let deep = deepAt(0)
         let woke = AliveMachine.reduce(deep, .motion(.lift), now: deep.lastTickAt + 10, timings: T, rand: mid).state
+        XCTAssertEqual(woke.sleep, .awake)
         let angry = play(woke, [Step(event: .tick, now: woke.pending!.at)]).s
         XCTAssertEqual(angry.emotion, .anger)
         XCTAssertEqual(FaceDeriver.derive(emotion: angry.emotion, sleep: angry.sleep).symbol, .doubleBang)
     }
 
-    func testLightShakeDuringLightSleepIsQuestionAndMayKeepSleeping() {
+    func testSpinWhileAsleepSurprisesThenDizzy() {
         let s = sleepAt(0)
-        let r = AliveMachine.reduce(s, .motion(.lightShake), now: s.lastTickAt + 10, timings: T, rand: low)
-        XCTAssertEqual(r.state.emotion, .question)
-        XCTAssertEqual(r.state.sleep, .light)
-        // 睡眠中は振動・音を出さない
-        XCTAssertTrue(r.effects.filter(isHapticOrSound).isEmpty)
+        let r = play(s, [Step(event: .motion(.spin), now: s.lastTickAt + 10)])
+        XCTAssertEqual(r.s.sleep, .awake)
+        XCTAssertEqual(r.s.emotion, .surprise)
+        XCTAssertEqual(r.s.pending?.emotion, .dizzy)
     }
 
-    func testShakingNeverWakesFromSleep() {
+    func testShakingNeverWakesOrStirsFromSleep() {
+        for s in [sleepAt(0), deepAt(0)] {
+            let stage = s.sleep
+            let t = s.lastTickAt + 10
+            let r = play(s, [
+                Step(event: .motion(.lightShake), now: t),
+                Step(event: .motion(.strongShake), now: t + 2000),
+                Step(event: .motion(.tilt), now: t + 4000),
+            ], rand: low)
+            XCTAssertEqual(r.s.sleep, stage)
+            XCTAssertEqual(r.s.emotion, .neutral)
+            XCTAssertEqual(r.s.cueSeq, s.cueSeq)
+            XCTAssertEqual(r.s.snoreQuietUntil, s.snoreQuietUntil)
+            XCTAssertTrue(r.effects.isEmpty)
+        }
+    }
+
+    func testTouchWhileAsleepStirsWithoutWaking() {
         let s = sleepAt(0)
         let t = s.lastTickAt + 10
-        // 浅い眠り：弱く揺らすと「?」、強く揺らすと「?」でもぞもぞ。どちらも起きない
-        var r = play(s, [Step(event: .motion(.lightShake), now: t)], rand: high)
+        // どこをタップしても起きない。もぞもぞと小さな振動（1秒に1回まで）
+        var r = play(s, [Step(event: .touch(.body), now: t)])
         XCTAssertEqual(r.s.sleep, .light)
-        XCTAssertNil(r.s.cue)
-        r = play(s, [Step(event: .motion(.strongShake), now: t)])
-        XCTAssertEqual(r.s.sleep, .light)
-        XCTAssertEqual(r.s.emotion, .question)
+        XCTAssertEqual(r.s.emotion, .neutral)
         XCTAssertEqual(r.s.cue, .wiggle)
+        XCTAssertEqual(r.effects, [.haptic(.tap)])
+        r = play(r.s, [
+            Step(event: .touch(.eyes), now: t + 300),
+            Step(event: .touch(.mouth), now: t + 600),
+            Step(event: .touch(.body), now: t + 900),
+        ])
         XCTAssertTrue(r.effects.isEmpty)
-        // 片目がうっすら開きかけることがある
-        r = play(s, [Step(event: .motion(.lightShake), now: t)], rand: low)
-        XCTAssertEqual(r.s.cue, .peekEye)
-    }
-
-    func testDeepSleepIgnoresShakesAndTaps() {
-        let deep = deepAt(0)
-        XCTAssertEqual(deep.sleep, .deep)
-        let t = deep.lastTickAt + 10
-        let r = play(deep, [
-            Step(event: .motion(.lightShake), now: t),
-            Step(event: .motion(.strongShake), now: t + 2000),
-            Step(event: .touch(.body), now: t + 4000),
-        ], rand: low)
-        XCTAssertEqual(r.s.sleep, .deep)
-        XCTAssertEqual(r.s.emotion, .neutral)
-        XCTAssertTrue(r.effects.isEmpty)
-    }
-
-    func testTapWhileAsleepDoesNothing() {
-        let s = sleepAt(0)
-        let r = play(s, [Step(event: .touch(.body), now: s.lastTickAt + 10)])
+        r = play(r.s, [Step(event: .touch(.eyes), now: t + 1000)])
+        XCTAssertEqual(r.effects, [.haptic(.tap)])
         XCTAssertEqual(r.s.sleep, .light)
-        XCTAssertEqual(r.s.emotion, .neutral)
-        XCTAssertTrue(r.effects.isEmpty)
+        XCTAssertEqual(r.s.snoreQuietUntil, 0) // 浅い眠りにはいびきがない
+        XCTAssertTrue(r.s.recentTaps.isEmpty) // 連続タップは数えない
     }
 
-    func testReliefAfterBeingPutBackThenResleepsFaster() {
+    func testStrokeWhileAsleepWakesAfterStrokingEnds() {
+        for s in [sleepAt(0), deepAt(0)] {
+            let stage = s.sleep
+            let now = s.lastTickAt + 10
+            // なでている間は、目を閉じたまま眠っていて、口元がゆるむ。なでるたびにごく弱く振動する（間隔を空ける）
+            var r = play(s, [
+                Step(event: .stroke, now: now),
+                Step(event: .stroke, now: now + 100),
+                Step(event: .stroke, now: now + 300),
+                Step(event: .tick, now: now + 600),
+                Step(event: .stroke, now: now + 600),
+                Step(event: .tick, now: now + 1200),
+            ])
+            XCTAssertEqual(r.s.sleep, stage)
+            XCTAssertEqual(r.s.emotion, .content)
+            let face = FaceDeriver.derive(emotion: r.s.emotion, sleep: r.s.sleep)
+            XCTAssertEqual(face.eyes, .closed)
+            XCTAssertEqual(face.mouth, .smile)
+            XCTAssertTrue(face.asleep)
+            XCTAssertEqual(r.effects, [.haptic(.pat), .haptic(.pat), .haptic(.pat)])
+            if stage == .deep { XCTAssertEqual(r.s.snoreQuietUntil, now + 600 + AliveConfig.snoreQuietMs) }
+            // なで終わってしばらくすると、目が開いてから喜ぶ
+            r = play(r.s, [Step(event: .tick, now: now + 600 + AliveConfig.strokeEndMs)])
+            XCTAssertEqual(r.s.sleep, .awake)
+            XCTAssertEqual(r.s.cue, .slowWake)
+            XCTAssertEqual(r.s.strokeEndAt, 0)
+            r = play(r.s, [Step(event: .tick, now: now + 600 + AliveConfig.strokeEndMs + AliveConfig.slowWakeMs)])
+            XCTAssertEqual(r.s.emotion, .joy)
+            XCTAssertEqual(r.effects, [.haptic(.joy), .sound(.joy)])
+        }
+    }
+
+    func testStrokeInterruptedByShakeDoesNotTurnToJoy() {
+        let t0: Ms = 1_000_000
+        var r = play(AliveState(now: t0), [Step(event: .stroke, now: t0), Step(event: .motion(.strongShake), now: t0 + 200)])
+        r = play(r.s, [Step(event: .tick, now: t0 + AliveConfig.strokeEndMs + 10)])
+        XCTAssertEqual(r.s.emotion, .confusion)
+    }
+
+    func testStrokeThenLiftIsTheLiftReaction() {
+        let s = sleepAt(0)
+        let now = s.lastTickAt + 10
+        var r = play(s, [Step(event: .stroke, now: now), Step(event: .motion(.lift), now: now + 200)])
+        XCTAssertEqual(r.s.emotion, .surprise)
+        XCTAssertEqual(r.s.strokeEndAt, 0)
+        r = play(r.s, [Step(event: .tick, now: now + 200 + AliveConfig.strokeEndMs)])
+        XCTAssertNotEqual(r.s.cue, .slowWake)
+    }
+
+    func testTouchInDeepSleepPausesSnoring() {
+        let d = deepAt(0)
+        let t = d.lastTickAt + 10
+        let r = play(d, [Step(event: .touch(.body), now: t)])
+        XCTAssertEqual(r.s.sleep, .deep)
+        XCTAssertEqual(r.s.cue, .wiggle)
+        XCTAssertEqual(r.s.snoreQuietUntil, t + AliveConfig.snoreQuietMs)
+        XCTAssertEqual(r.s.sleepRhythmEpoch, r.s.snoreQuietUntil) // 止まったあと、周期をやり直す
+        XCTAssertEqual(r.effects, [.haptic(.tap)])
+    }
+
+    func testResleepsAfterBeingPutBack() {
         let s = sleepAt(0)
         let t = s.lastTickAt + 10
-        var r = play(s, [Step(event: .motion(.lift), now: t - 60_000)]) // 1回目
-        r = play(r.s, [Step(event: .motion(.placed), now: t - 59_000)] + ticks(from: t - 58_000, to: t - 1000))
-        XCTAssertEqual(r.s.sleep, .light)
-        r = play(r.s, [Step(event: .motion(.lift), now: t)]) // 10分以内の2回目なので怒る
+        var r = play(s, [Step(event: .motion(.lift), now: t)])
         r = play(r.s, [Step(event: .motion(.placed), now: t + 300)])
-        var emotions: [Emotion] = []
         var sleptAt: Ms = -1
-        for x in stride(from: t + 500, to: t + 20_000, by: 250) {
+        var emotions: Set<Emotion> = []
+        for x in stride(from: t + 500, to: t + 30_000, by: 250) {
             r = play(r.s, [Step(event: .tick, now: x)])
-            emotions.append(r.s.emotion)
+            emotions.insert(r.s.emotion)
             if r.s.sleep == .light && sleptAt < 0 { sleptAt = x }
         }
-        let angerIdx = emotions.firstIndex(of: .anger)
-        let reliefIdx = emotions.firstIndex(of: .relief)
-        XCTAssertNotNil(angerIdx)
-        XCTAssertNotNil(reliefIdx)
-        XCTAssertGreaterThan(reliefIdx ?? -1, angerIdx ?? Int.max)
         XCTAssertGreaterThan(sleptAt, 0)
-        XCTAssertLessThan(sleptAt - t, T.stillToDrowsyMs + T.drowsyToLightMs) // 再入眠は通常より早い
+        XCTAssertFalse(emotions.contains(.relief)) // 寝起きの「安心」はない
     }
 
     func testNoSoundOrHapticWhileSleepingTicks() {
@@ -221,33 +273,34 @@ final class AliveMachineTests: XCTestCase {
 
     // MARK: 名前を呼ぶ
 
-    func testCallingNameTwiceWakesGentlyFromDeepSleep() {
-        let t0: Ms = 1_000_000
-        var s = sleepAt(t0)
-        s = play(s, ticks(from: t0 + 40_000, to: t0 + 40_000 + T.lightToDeepMs + 2000)).s
-        XCTAssertEqual(s.sleep, .deep)
-        // 1回目は起きない。いびきが止まり、寝たまま「?」でもぞもぞする（音・振動はなし）
-        let first = t0 + 40_000 + T.lightToDeepMs + 3000
-        let once = play(s, [Step(event: .calledByName, now: first)])
-        XCTAssertEqual(once.s.sleep, .deep)
-        XCTAssertTrue(once.effects.isEmpty)
-        XCTAssertEqual(once.s.emotion, .question)
-        XCTAssertEqual(once.s.cue, .wiggle)
-        XCTAssertEqual(once.s.snoreQuietUntil, first + AliveConfig.snoreQuietMs)
-        XCTAssertEqual(FaceDeriver.derive(emotion: once.s.emotion, sleep: once.s.sleep).symbol, .question)
-        // 30秒より空けて呼んでも、1回目と数え直す
-        let late = play(once.s, [Step(event: .calledByName, now: first + AliveConfig.deepSleepRecallWindowMs + 1)])
-        XCTAssertEqual(late.s.sleep, .deep)
-        // 続けてもう一度呼ぶと起きる
-        let now = first + AliveConfig.deepSleepRecallWindowMs + 5000
-        let r = play(late.s, [Step(event: .calledByName, now: now)])
-        // 驚かず、怒らずに、閉じた目がゆっくり開いて寝起きになる
-        XCTAssertEqual(r.s.sleep, .groggy)
+    func testCallingNameOnceWakesFromDeepSleepThenJoy() {
+        let d = deepAt(1_000_000)
+        XCTAssertEqual(d.sleep, .deep)
+        let now = d.lastTickAt + 10
+        var r = play(d, [Step(event: .calledByName, now: now)])
+        // 1回で起きて、すぐ通常。驚かず、怒らない
+        XCTAssertEqual(r.s.sleep, .awake)
         XCTAssertEqual(r.s.emotion, .neutral)
-        XCTAssertNil(r.s.pending)
         XCTAssertEqual(r.s.cue, .slowWake)
         XCTAssertTrue(r.effects.isEmpty)
         XCTAssertEqual(r.s.stillSince, now)
+        // 目が開ききったら喜ぶ
+        XCTAssertEqual(r.s.pending?.at, now + AliveConfig.slowWakeMs)
+        r = play(r.s, [Step(event: .tick, now: now + AliveConfig.slowWakeMs)])
+        XCTAssertEqual(r.s.emotion, .joy)
+        XCTAssertEqual(r.effects, [.haptic(.joy), .sound(.joy)])
+        XCTAssertEqual(FaceDeriver.derive(emotion: r.s.emotion, sleep: r.s.sleep).symbol, .bang)
+    }
+
+    func testCallingNameOnceWakesFromLightSleepThenJoy() {
+        let s = sleepAt(0)
+        XCTAssertEqual(s.sleep, .light)
+        let now = s.lastTickAt + 10
+        var r = play(s, [Step(event: .calledByName, now: now)])
+        XCTAssertEqual(r.s.sleep, .awake)
+        XCTAssertEqual(r.s.cue, .slowWake)
+        r = play(r.s, [Step(event: .tick, now: now + AliveConfig.slowWakeMs)])
+        XCTAssertEqual(r.s.emotion, .joy)
     }
 
     func testCallingNameWhenAwakeLooksAroundThenRepliesWithJoy() {
@@ -269,15 +322,15 @@ final class AliveMachineTests: XCTestCase {
         XCTAssertEqual(r.effects, [.sound(.joy)])
     }
 
-    func testCallingNameWhenGroggyMumblesAndCalmsRudeWake() {
+    func testCallingNameCalmsRudeWake() {
         let t0: Ms = 1_000_000
         let rude = play(sleepAt(t0), [Step(event: .motion(.lift), now: t0 + 40_000)]).s
-        XCTAssertNotNil(rude.pending)
+        XCTAssertEqual(rude.pending?.emotion, .anger)
         let r = play(rude, [Step(event: .calledByName, now: t0 + 40_300)])
-        XCTAssertNil(r.s.pending)
-        XCTAssertEqual(r.s.sleep, .groggy)
+        // 怒りの続きは取り消して、声の主を探して喜ぶ
         XCTAssertEqual(r.s.emotion, .neutral)
-        XCTAssertEqual(r.effects, [.sound(.mumble)])
+        XCTAssertEqual(r.s.pending?.emotion, .joy)
+        XCTAssertEqual(r.s.cue, .lookAround)
     }
 
     func testCallingNameIsIgnoredInBackground() {
@@ -287,101 +340,10 @@ final class AliveMachineTests: XCTestCase {
         XCTAssertTrue(r.effects.isEmpty)
     }
 
-    func testCallingNameOnceWakesFromLightSleep() {
-        let s = sleepAt(0)
-        XCTAssertEqual(s.sleep, .light)
-        let r = play(s, [Step(event: .calledByName, now: s.lastTickAt + 10)])
-        XCTAssertEqual(r.s.sleep, .groggy)
-        XCTAssertEqual(r.s.cue, .slowWake)
-    }
-
-    // MARK: 寝起き
-
-    private func groggyAt(_ t0: Ms) -> AliveState {
-        play(sleepAt(t0), [Step(event: .calledByName, now: t0 + 40_000)]).s
-    }
-
-    func testGroggyBecomesNormalAfterAWhileWhenHeld() {
-        let t0: Ms = 1_000_000
-        var r = play(groggyAt(t0), [Step(event: .motion(.lightShake), now: t0 + 40_100)])
-        r = play(r.s, ticks(from: t0 + 40_500, to: t0 + 40_000 + AliveConfig.groggyMs - 500))
-        XCTAssertEqual(r.s.sleep, .groggy)
-        r = play(r.s, ticks(from: t0 + 40_000 + AliveConfig.groggyMs, to: t0 + 40_000 + AliveConfig.groggyMs + 500))
-        XCTAssertEqual(r.s.sleep, .awake)
-        XCTAssertEqual(r.s.cue, .blink)
-    }
-
-    func testGroggyPlacedFeelsReliefThenDozesEarly() {
-        let t0: Ms = 1_000_000
-        var r = play(groggyAt(t0), [Step(event: .motion(.placed), now: t0 + 40_000)])
-        var sawRelief = false
-        var drowsyAt: Ms = -1
-        for x in stride(from: t0 + 40_250, to: t0 + 60_000, by: 250) {
-            r = play(r.s, [Step(event: .tick, now: x)])
-            if r.s.emotion == .relief { sawRelief = true }
-            if r.s.sleep == .drowsy && drowsyAt < 0 { drowsyAt = x }
-        }
-        XCTAssertTrue(sawRelief)
-        XCTAssertGreaterThan(drowsyAt, 0)
-        XCTAssertLessThan(drowsyAt - (t0 + 40_000), T.stillToDrowsyMs) // 通常より早い
-    }
-
-    func testGroggyReactions() {
-        let t0: Ms = 1_000_000
-        let g = groggyAt(t0)
-        let t = t0 + 40_100
-        // 持ち上げる・弱く揺らす・傾ける：反応しない
-        var r = play(g, [
-            Step(event: .motion(.lift), now: t),
-            Step(event: .motion(.lightShake), now: t + 100),
-            Step(event: .motion(.tilt), now: t + 200),
-        ])
-        XCTAssertEqual(r.s.sleep, .groggy)
-        XCTAssertEqual(r.s.emotion, .neutral)
-        XCTAssertTrue(r.effects.isEmpty)
-        // タップ：控えめに弾むが、笑顔にならない
-        r = play(g, [Step(event: .touch(.body), now: t)])
-        XCTAssertEqual(r.s.emotion, .neutral)
-        XCTAssertEqual(r.effects, [.haptic(.tap)])
-        // 強く揺らす：混乱して、寝起きのまま
-        r = play(g, [Step(event: .motion(.strongShake), now: t)])
-        XCTAssertEqual(r.s.emotion, .confusion)
-        XCTAssertEqual(r.s.sleep, .groggy)
-    }
-
-    func testWokenAgainWithinTenMinutesIsAngerAfterThatConfusion() {
-        let t0: Ms = 1_000_000
-        func wakeAndResleep(_ s: AliveState, at t: Ms) -> (woke: AliveState, resleep: AliveState) {
-            let woke = play(s, [Step(event: .motion(.lift), now: t)]).s
-            let followed = play(woke, [Step(event: .tick, now: woke.pending!.at)]).s
-            let back = play(followed, [Step(event: .motion(.placed), now: t + 5000)] + ticks(from: t + 5000, to: t + 40_000)).s
-            return (followed, back)
-        }
-        let first = wakeAndResleep(sleepAt(t0), at: t0 + 40_000)
-        XCTAssertEqual(first.woke.emotion, .confusion)
-        XCTAssertEqual(first.resleep.sleep, .light)
-        let second = wakeAndResleep(first.resleep, at: t0 + 90_000)
-        XCTAssertEqual(second.woke.emotion, .anger)
-        let late = wakeAndResleep(second.resleep, at: t0 + 90_000 + AliveConfig.rudeWakeAngerWindowMs + 1)
-        XCTAssertEqual(late.woke.emotion, .confusion)
-    }
-
     // MARK: 眠そう
 
     private func drowsyAt(_ t0: Ms) -> AliveState {
         play(AliveState(now: t0), [Step(event: .motion(.placed), now: t0)] + ticks(from: t0, to: t0 + T.stillToDrowsyMs + 4000)).s
-    }
-
-    func testDrowsyRockedFallsAsleepEarly() {
-        let t0: Ms = 1_000_000
-        let d = drowsyAt(t0)
-        XCTAssertEqual(d.sleep, .drowsy)
-        let t = t0 + T.stillToDrowsyMs + 4500
-        var r = play(d, [Step(event: .motion(.lightShake), now: t)])
-        XCTAssertEqual(r.s.sleep, .drowsy)
-        XCTAssertEqual(r.s.emotion, .neutral)
-        r = play(r.s, [Step(event: .motion(.lightShake), now: t + 1500)] + ticks(from: t + 2000, to: t + AliveConfig.cradleToSleepMs + 500))
-        XCTAssertEqual(r.s.sleep, .light)
     }
 
     func testDrowsyReactions() {
@@ -402,6 +364,19 @@ final class AliveMachineTests: XCTestCase {
         r = play(d, [Step(event: .motion(.strongShake), now: t)])
         XCTAssertEqual(r.s.sleep, .awake)
         XCTAssertEqual(r.s.emotion, .confusion)
+        // 弱く揺らす：眠気が覚めて「?」
+        r = play(d, [Step(event: .motion(.lightShake), now: t)])
+        XCTAssertEqual(r.s.sleep, .awake)
+        XCTAssertEqual(r.s.emotion, .question)
+        // 目を触る：眠気が覚めて、目をぎゅっと閉じる
+        r = play(d, [Step(event: .touch(.eyes), now: t)])
+        XCTAssertEqual(r.s.sleep, .awake)
+        XCTAssertEqual(r.s.emotion, .squeeze)
+        XCTAssertEqual(FaceDeriver.derive(emotion: r.s.emotion, sleep: r.s.sleep).eyes, .squeeze)
+        // なでる：眠気が覚めて、気持ちよさそう（なで終わったら喜ぶ）
+        r = play(d, [Step(event: .stroke, now: t)])
+        XCTAssertEqual(r.s.sleep, .awake)
+        XCTAssertEqual(r.s.emotion, .content)
         // 傾ける：眠気は覚めない
         r = play(d, [Step(event: .motion(.tilt), now: t)])
         XCTAssertEqual(r.s.sleep, .drowsy)
@@ -448,14 +423,6 @@ final class AliveMachineTests: XCTestCase {
         XCTAssertNotEqual(r.s.emotion, .anger)
     }
 
-    func testRapidTapsWhenGroggyAngerSooner() {
-        let t0: Ms = 1_000_000
-        let g = groggyAt(t0)
-        let r = play(g, (0..<3).map { Step(event: .touch(.body), now: t0 + 40_100 + Ms($0) * 300) })
-        XCTAssertEqual(r.s.emotion, .anger)
-        XCTAssertEqual(r.s.sleep, .groggy)
-    }
-
     func testTouchingEyesAndMouth() {
         let t0: Ms = 1_000_000
         // 目：ぎゅっと閉じて、しばらくすると戻る
@@ -472,16 +439,14 @@ final class AliveMachineTests: XCTestCase {
         XCTAssertEqual(face.eyes, .wide)
     }
 
-    func testDrowsyEyesTouchedStayClosedAndFallsAsleep() {
+    func testTouchRestartsTheCountdownToDrowsy() {
         let t0: Ms = 1_000_000
-        let d = drowsyAt(t0)
-        let t = t0 + T.stillToDrowsyMs + 4500
-        var r = play(d, [Step(event: .touch(.eyes), now: t)])
+        // 置いてしばらくしてから触ると、そこから5秒は眠くならない
+        var r = play(AliveState(now: t0), [Step(event: .motion(.placed), now: t0), Step(event: .touch(.body), now: t0 + 4000)])
+        r = play(r.s, ticks(from: t0 + 4500, to: t0 + 8500))
+        XCTAssertEqual(r.s.sleep, .awake)
+        r = play(r.s, ticks(from: t0 + 9000, to: t0 + 9500))
         XCTAssertEqual(r.s.sleep, .drowsy)
-        XCTAssertEqual(FaceDeriver.derive(emotion: r.s.emotion, sleep: r.s.sleep).eyes, .closed)
-        // 持ち上げたまま（静止していない）でも、しばらくすると眠る
-        r = play(r.s, [Step(event: .motion(.tilt), now: t + 100)] + ticks(from: t + 500, to: t + AliveConfig.soothedToSleepMs + 500))
-        XCTAssertEqual(r.s.sleep, .light)
     }
 
     func testDrowsyMouthTouchedWakesUp() {
@@ -493,35 +458,17 @@ final class AliveMachineTests: XCTestCase {
 
     func testStroking() {
         let t0: Ms = 1_000_000
-        // 起きている：目を細めて嬉しそう。なで続けている間は保つ
+        // 起きている：なでられている間は目を細めて気持ちよさそう。なでるたびにごく弱く振動する
         var r = play(AliveState(now: t0), [Step(event: .stroke, now: t0 + 10)])
         XCTAssertEqual(r.s.emotion, .content)
-        XCTAssertEqual(r.effects, [.haptic(.relief)])
+        XCTAssertEqual(r.effects, [.haptic(.pat)])
         r = play(r.s, stride(from: t0 + 500, through: t0 + 5000, by: 500).flatMap { [Step(event: .stroke, now: $0), Step(event: .tick, now: $0 + 1)] })
         XCTAssertEqual(r.s.emotion, .content)
-        XCTAssertTrue(r.effects.isEmpty) // 振動は、なで始めの1回だけ
-        // 寝起き：落ち着く
-        r = play(groggyAt(t0), [Step(event: .stroke, now: t0 + 40_100)])
-        XCTAssertEqual(r.s.emotion, .relief)
-        XCTAssertEqual(r.s.sleep, .groggy)
-        // 眠そう：眠気が進み、なで続けると眠る
-        let d = drowsyAt(t0)
-        let t = t0 + T.stillToDrowsyMs + 4500
-        r = play(d, stride(from: t, through: t + AliveConfig.soothedToSleepMs + 500, by: 500).flatMap { [Step(event: .stroke, now: $0), Step(event: .tick, now: $0 + 1)] })
-        XCTAssertEqual(r.s.sleep, .light)
-    }
-
-    func testTouchingWhileAsleepDoesNothing() {
-        let s = sleepAt(0)
-        let t = s.lastTickAt + 10
-        let r = play(s, [
-            Step(event: .touch(.eyes), now: t),
-            Step(event: .touch(.mouth), now: t + 100),
-            Step(event: .stroke, now: t + 200),
-        ] + (0..<6).map { Step(event: .touch(.body), now: t + 300 + Ms($0) * 100) })
-        XCTAssertEqual(r.s.sleep, .light)
-        XCTAssertEqual(r.s.emotion, .neutral)
-        XCTAssertTrue(r.effects.isEmpty)
+        XCTAssertTrue(r.effects.allSatisfy { $0 == .haptic(.pat) })
+        // なで終わったら喜ぶ
+        r = play(r.s, [Step(event: .tick, now: t0 + 5000 + AliveConfig.strokeEndMs)])
+        XCTAssertEqual(r.s.emotion, .joy)
+        XCTAssertEqual(r.effects, [.haptic(.joy), .sound(.joy)])
     }
 
     // MARK: 寝ている間
@@ -548,19 +495,6 @@ final class AliveMachineTests: XCTestCase {
         XCTAssertEqual(r.s.sleepRhythmEpoch, at)
         XCTAssertEqual(r.s.deepAt, 0)
         XCTAssertEqual(FaceDeriver.derive(emotion: r.s.emotion, sleep: r.s.sleep).mouth, .snore)
-    }
-
-    func testSnoringPausesOnStrongShakeAndFirstCall() {
-        let d = deepAt(0)
-        let t = d.lastTickAt + 10
-        var r = play(d, [Step(event: .motion(.strongShake), now: t)])
-        XCTAssertEqual(r.s.sleep, .deep)
-        XCTAssertEqual(r.s.snoreQuietUntil, t + AliveConfig.snoreQuietMs)
-        XCTAssertEqual(r.s.sleepRhythmEpoch, r.s.snoreQuietUntil) // 止まったあと、周期をやり直す
-        XCTAssertTrue(r.effects.isEmpty)
-        r = play(d, [Step(event: .calledByName, now: t)])
-        XCTAssertEqual(r.s.sleep, .deep)
-        XCTAssertEqual(r.s.snoreQuietUntil, t + AliveConfig.snoreQuietMs)
     }
 
     func testRollsOverPeriodicallyWithoutSoundOrHaptics() {

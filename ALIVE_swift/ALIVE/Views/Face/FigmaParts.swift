@@ -32,9 +32,8 @@ enum FigmaParts {
     }
 
     /// 目の表情（EyeShape）に当たる Figma の部品のキー。side は画面の左右
-    static func eyeKey(_ shape: EyeShape, side: EyeView.Side, peeking: Bool) -> (key: String, mirrored: Bool) {
+    static func eyeKey(_ shape: EyeShape, side: EyeView.Side) -> (key: String, mirrored: Bool) {
         let lr = side == .left ? "L" : "R"
-        if peeking { return ("E12" + lr, false) }   // 片目うっすら（寝たまま片目が開きかける）
         switch shape {
         case .open: return ("E1", false)
         case .half: return ("E2", false)
@@ -53,7 +52,7 @@ enum FigmaParts {
     /// 口の表情（MouthShape）に当たる Figma の部品のキー。深い眠りの口（snore）は Figma の部品を使わない
     static func mouthKey(_ shape: MouthShape) -> String? {
         switch shape {
-        case .calm: return "M1"     // 小さな横線（通常・寝起き）
+        case .calm: return "M1"     // 小さな横線（通常）
         case .big: return "M2"      // にっこり口（喜び）
         case .o: return "M3"        // 小さな「o」（驚き・画面を見つめる）
         case .yawn: return "M4"     // あくび（眠そう）

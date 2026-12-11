@@ -73,6 +73,7 @@ public enum AliveMachine {
         case .appBackground:
             s.suspended = true
             s.pending = nil
+            s.strokeEndAt = 0
 
         case .appForeground:
             s.suspended = false
@@ -138,38 +139,34 @@ public enum AliveMachine {
         s.emotion = .neutral
         s.emotionUntil = 0
         s.spontaneousDrowsy = false
-        s.cradleSleepAt = 0
     }
 
-    /// 寝ている状態から起きて、寝起きになる
-    static func wakeToGroggy(_ s: inout AliveState, _ now: Ms) {
-        s.sleep = .groggy
+    /// 寝ている状態から起きて、すぐ通常になる（「寝起き」の状態はない）
+    static func wakeUp(_ s: inout AliveState, _ now: Ms) {
+        s.sleep = .awake
         s.sleepStartedAt = nil
         s.deepAt = 0
-        s.wokeAt = now
-        // 置かれたら安心する（インタラクション 11）
-        s.needsComfort = true
+        s.snoreQuietUntil = 0
+        s.spontaneousDrowsy = false
+        s.strokeEndAt = 0
+        interacted(&s, now)
     }
 
     /// 眠気が覚めて、通常に戻る
     static func becomeAwake(_ s: inout AliveState) {
         s.sleep = .awake
         s.spontaneousDrowsy = false
-        s.cradleSleepAt = 0
     }
 
-    /// 静止してから眠りに入るまでのしきい値（起きた直後は短い）
-    static func dozeThresholds(_ s: AliveState, _ now: Ms, _ t: AliveTimings) -> (toDrowsy: Ms, toLight: Ms) {
-        if now - s.wokeAt < AliveConfig.earlyDozeWindowMs {
-            return (t.resleepMs / 2, t.resleepMs)
-        }
-        return (t.stillToDrowsyMs, t.stillToDrowsyMs + t.drowsyToLightMs)
+    /// 触られた・呼ばれた：置いたままなら、眠くなるまでをここから数え直す（すぐ眠り直さないように）
+    static func interacted(_ s: inout AliveState, _ now: Ms) {
+        s.lastActivityAt = now
+        if s.stillSince != nil { s.stillSince = now }
     }
 
     static func becomeDrowsy(_ s: inout AliveState, _ now: Ms, _ rand: Rand, _ fx: inout [AliveEffect], spontaneous: Bool) {
         s.sleep = .drowsy
         s.spontaneousDrowsy = spontaneous
-        s.needsComfort = false
         s.lastYawnAt = now
         setEmotion(&s, .sleepy, now, rand)
         fx.append(contentsOf: expressionEffects(.sleepy))
@@ -184,6 +181,21 @@ public enum AliveMachine {
             s.pending = nil
             setEmotion(&s, p.emotion, now, rand, duration: p.durationMs)
             fx.append(contentsOf: p.effects)
+        }
+
+        // なで終わった：寝ていれば目が開いてから喜んで起きる。起きていれば喜ぶ
+        if s.strokeEndAt != 0 && now >= s.strokeEndAt {
+            s.strokeEndAt = 0
+            if s.isAsleep && !s.searching {
+                s.pending = nil
+                s.emotion = .neutral
+                s.emotionUntil = 0
+                wakeWithJoy(&s, now)
+            } else if s.emotion == .content && s.pending == nil {
+                // なでられている途中で、ほかの感情（驚き・混乱など）に変わっていなければ
+                setEmotion(&s, .joy, now, rand)
+                fx.append(contentsOf: expressionEffects(.joy))
+            }
         }
 
         // 端末が横になった：少し反応してから起き直る
@@ -201,17 +213,8 @@ public enum AliveMachine {
             s.emotionUntil = 0
         }
 
-        // 寝起きで静かに置かれたら、驚き・怒りが収まってから安心する（インタラクション 11）
-        if s.needsComfort, s.sleep == .groggy, s.pending == nil, !emotionActive(s, now),
-           let still = s.stillSince, now - still >= 600 {
-            s.needsComfort = false
-            setEmotion(&s, .relief, now, rand)
-            fx.append(contentsOf: expressionEffects(.relief))
-        }
-
         let canDoze = s.pending == nil && !emotionActive(s, now)
         let stillFor: Ms = s.stillSince.map { now - $0 } ?? -1
-        let th = dozeThresholds(s, now, t)
 
         switch s.sleep {
         case .awake:
@@ -219,31 +222,18 @@ public enum AliveMachine {
                 // みんなで作業している間は、みんなで決めた時刻にそろって眠くなる（GroupSignal.drowse）
                 break
             }
-            if canDoze && stillFor >= 0 && stillFor >= th.toDrowsy {
+            if canDoze && stillFor >= 0 && stillFor >= t.stillToDrowsyMs {
                 becomeDrowsy(&s, now, rand, &fx, spontaneous: false)
             } else if canDoze && now - s.lastActivityAt >= t.spontaneousDrowsyMs {
                 // 自発的な眠気：AL!VE 自身が休息を求める
                 becomeDrowsy(&s, now, rand, &fx, spontaneous: true)
-            }
-        case .groggy:
-            if !s.inGroup && canDoze && !s.needsComfort && stillFor >= 0 && stillFor >= th.toDrowsy {
-                // 安心したあと、早めに眠くなる（インタラクション 11）
-                becomeDrowsy(&s, now, rand, &fx, spontaneous: false)
-            } else if canDoze && now - s.wokeAt >= AliveConfig.groggyMs {
-                // 目がぱっちり開いて通常になる（インタラクション 12）
-                becomeAwake(&s)
-                s.needsComfort = false
-                cue(&s, .blink)
             }
         case .drowsy:
             if s.inGroup {
                 // 眠そうなまま、みんなで決めた時刻を待つ（GroupSignal.sleep）
                 break
             }
-            if s.cradleSleepAt != 0 && now >= s.cradleSleepAt && s.pending == nil {
-                // ゆりかごのように揺られて・なでられて・目を触られて眠る（インタラクション 29・32・33）
-                fallAsleep(&s, now, rand)
-            } else if canDoze && stillFor >= 0 && stillFor >= th.toLight {
+            if canDoze && stillFor >= 0 && stillFor >= t.stillToDrowsyMs + t.drowsyToLightMs {
                 fallAsleep(&s, now, rand)
             } else if s.spontaneousDrowsy && canDoze && now - s.lastYawnAt >= jitter(90_000, rand) {
                 s.lastYawnAt = now
@@ -275,37 +265,30 @@ public enum AliveMachine {
         }
     }
 
-    /// 画面を触った（インタラクション 3・4・9・10・15・16・21・22・27・28・33・34・39・46）。
-    /// 寝ているときは、どこを触っても起きない・反応しない（目・口は仕様書にないので、タップと同じ扱い）
+    /// 画面をタップした。
+    /// 寝ているときは、どこをタップしても起きない。寝たままもぞもぞして、小さな振動で感じたことだけ返す。
+    /// 眠そうなときは、眠気が覚めて通常に戻り、起きているときと同じ反応をする
     static func onTouch(_ s: inout AliveState, _ part: TouchPart, _ now: Ms, _ rand: Rand, _ fx: inout [AliveEffect]) {
         // 仲間を探している間は、何にも反応しない
-        guard !s.suspended, !s.isAsleep, !s.searching else { return }
-        s.lastActivityAt = now
+        guard !s.suspended, !s.searching else { return }
+        if s.isAsleep {
+            stir(&s, now, &fx)
+            return
+        }
+        interacted(&s, now)
+        wakeFromDrowsy(&s)
 
-        switch (part, s.sleep) {
-        case (.eyes, .drowsy):
-            // 目を閉じたまま、しばらく開かない。眠気が進む
-            setEmotion(&s, .squeeze, now, rand, duration: 3000)
-            soothe(&s, now)
-        case (.eyes, _):
-            // 目と口をぎゅっと閉じる。しばらくすると開く（寝起きも同じ）
+        switch part {
+        case .eyes:
+            // 目と口をぎゅっと閉じる。しばらくすると開く
             setEmotion(&s, .squeeze, now, rand)
             fx.append(contentsOf: expressionEffects(.squeeze))
-        case (.mouth, _):
-            // 口を閉じて、目を開く（眠そうなら眠気が覚めて同じ反応。寝起きも同じ）
-            if s.sleep == .drowsy { becomeAwake(&s) }
+        case .mouth:
+            // 口を閉じて、目を開く
             setEmotion(&s, .mouthShut, now, rand)
             fx.append(contentsOf: expressionEffects(.mouthShut))
-        case (.body, .groggy):
-            // 弾むが控えめで、笑顔にはならない（弾み方は画面側）
-            fx.append(.haptic(.tap))
-        case (.body, _):
-            // 眠そうなら眠気が覚めて、通常と同じく弾んで喜ぶ
-            if s.sleep == .drowsy {
-                becomeAwake(&s)
-                s.emotion = .neutral
-                s.emotionUntil = 0
-            }
+        case .body:
+            // 弾んで喜ぶ
             if !emotionActive(s, now) {
                 setEmotion(&s, .joy, now, rand, duration: 1200)
                 fx.append(.haptic(.tap))
@@ -316,15 +299,32 @@ public enum AliveMachine {
         countRapidTaps(&s, now, rand, &fx)
     }
 
+    /// 眠そうなら、眠気が覚めて通常に戻る（あくびの顔も消す）
+    static func wakeFromDrowsy(_ s: inout AliveState) {
+        guard s.sleep == .drowsy else { return }
+        becomeAwake(&s)
+        s.emotion = .neutral
+        s.emotionUntil = 0
+    }
+
+    /// 寝ているときにタップされた：起きずに、もぞもぞと小さな振動（連打されても1秒に1回まで）。
+    /// 深い眠りなら、いびきも少しの間止まる
+    static func stir(_ s: inout AliveState, _ now: Ms, _ fx: inout [AliveEffect]) {
+        guard now - s.lastStirAt >= AliveConfig.stirIntervalMs else { return }
+        s.lastStirAt = now
+        cue(&s, .wiggle)
+        fx.append(.haptic(.tap))
+        if s.sleep == .deep { pauseSnoring(&s, now) }
+    }
+
     /// 続けてタップされたら怒る。部位は問わない。眠そうなときの最初の1回で眠気が覚めるので、数えるのは起きてから
     static func countRapidTaps(_ s: inout AliveState, _ now: Ms, _ rand: Rand, _ fx: inout [AliveEffect]) {
-        guard s.sleep == .awake || s.sleep == .groggy else {
+        guard s.sleep == .awake else {
             s.recentTaps = []
             return
         }
         s.recentTaps = s.recentTaps.filter { now - $0 < AliveConfig.rapidTapWindowMs } + [now]
-        let limit = s.sleep == .groggy ? AliveConfig.rapidTapsToAngerGroggy : AliveConfig.rapidTapsToAnger
-        guard s.recentTaps.count >= limit else { return }
+        guard s.recentTaps.count >= AliveConfig.rapidTapsToAnger else { return }
         // 直前の反応（喜び・ぎゅっと閉じた目など）の振動・音は出さず、怒りだけを出す
         fx = expressionEffects(.anger)
         s.recentTaps = []
@@ -332,86 +332,59 @@ public enum AliveMachine {
         setEmotion(&s, .anger, now, rand)
     }
 
-    /// なでられた（インタラクション 8・20・32）。なで続けている間は、その表情を保つ
+    /// なでられた（ユーザが決定）。
+    /// 寝ているときは、なでられている間は目を閉じたまま眠っていて、なで終わってから（AliveConfig.strokeEndMs）
+    /// 名前を呼ばれたときと同じく、目が開いてから喜んで起きる（onTick）。
+    /// 起きているときは、なでられている間は目を細めて気持ちよさそうにし、なで終わってから喜ぶ。
+    /// 眠そうなときは眠気が覚めて、同じ反応
     static func onStroke(_ s: inout AliveState, _ now: Ms, _ rand: Rand, _ fx: inout [AliveEffect]) {
-        guard !s.suspended, !s.isAsleep, !s.searching else { return }
+        guard !s.suspended, !s.searching else { return }
+        if s.isAsleep {
+            // 目を閉じたまま口元がゆるむ（気持ちよさそう）。いびきは止まる。なでるたびにごく弱く振動する
+            s.strokeEndAt = now + AliveConfig.strokeEndMs
+            setEmotion(&s, .content, now, rand)
+            if s.sleep == .deep { pauseSnoring(&s, now) }
+            pat(&s, now, &fx)
+            return
+        }
+        interacted(&s, now)
+        wakeFromDrowsy(&s)
         // 驚き・怒り・混乱・目を回している最中は、なでても表情を変えない
         let calm: Set<Emotion> = [.neutral, .joy, .question, .relief, .content, .sleepy]
-        let changing = s.pending == nil && (!emotionActive(s, now) || calm.contains(s.emotion))
-
-        switch s.sleep {
-        case .awake:
-            // 目を細めて、嬉しそうな顔になる
-            s.lastActivityAt = now
-            guard changing else { return }
-            if s.emotion != .content { fx.append(contentsOf: expressionEffects(.content)) }
-            setEmotion(&s, .content, now, rand)
-        case .groggy:
-            // 目を細めて落ち着く
-            s.lastActivityAt = now
-            guard changing else { return }
-            if s.emotion != .relief { fx.append(.haptic(.relief)) }
-            setEmotion(&s, .relief, now, rand)
-        case .drowsy:
-            // 目を細めて気持ちよさそうにし、眠気が進む（眠気は覚めない）
-            if changing { setEmotion(&s, .content, now, rand) }
-            soothe(&s, now)
-        case .light, .deep:
-            break
-        }
+        guard s.pending == nil && (!emotionActive(s, now) || calm.contains(s.emotion)) else { return }
+        // 目を細めて気持ちよさそう。なでるたびにごく弱く振動する。なで終わったら喜ぶ（onTick）
+        setEmotion(&s, .content, now, rand)
+        pat(&s, now, &fx)
+        s.strokeEndAt = now + AliveConfig.strokeEndMs
     }
 
-    /// 眠そうなときに、なでられた・目を触られた：しばらくすると眠る
-    static func soothe(_ s: inout AliveState, _ now: Ms) {
-        // みんなで作業している間は、ひとりだけ先に眠らない
-        guard s.sleep == .drowsy, s.cradleSleepAt == 0, !s.inGroup else { return }
-        s.cradleSleepAt = now + AliveConfig.soothedToSleepMs
+    /// なでられた手ごたえの、ごく弱い振動（間隔を空ける）
+    static func pat(_ s: inout AliveState, _ now: Ms, _ fx: inout [AliveEffect]) {
+        guard now - s.lastPatAt >= AliveConfig.patIntervalMs else { return }
+        s.lastPatAt = now
+        fx.append(.haptic(.pat))
     }
 
-    /// 名前を呼ばれた（インタラクション 2・14・26・38・45・51）。
-    /// 浅い眠りなら、驚かず怒らずに、閉じた目がゆっくり開いて寝起きになる。
-    /// 深い眠りでは1回目は起きず（いびきが止まり、寝たまま「?」でもぞもぞする）、続けてもう一度呼ばれたら同じように起きる。
+    /// 名前を呼ばれた。
+    /// 寝ていれば、浅い眠りでも深い眠りでも1回で起きる。閉じた目が開いてから（AliveConfig.slowWakeMs）喜び、そのまま通常になる。
     /// 名前で呼ぶのはやさしい起こし方なので、持ち上げて起こされた後の驚き・怒りの続きもここで収める。
     static func onCalledByName(_ s: inout AliveState, _ now: Ms, _ rand: Rand, _ fx: inout [AliveEffect]) {
         guard !s.suspended, !s.searching else { return }
-        if s.sleep == .deep && now - s.lastDeepCallAt > AliveConfig.deepSleepRecallWindowMs {
-            // 起きない。いびきが一瞬止まり、また続く。
-            // 声が届いたと分かるよう、寝たまま「?」を出してもぞもぞする（表情パーツの「?」：
-            // 声をかけられてまだ起きない時）。寝ているので音・振動は出さない
-            s.lastDeepCallAt = now
-            pauseSnoring(&s, now)
-            setEmotion(&s, .question, now, rand)
-            cue(&s, .wiggle)
-            return
-        }
-        s.lastDeepCallAt = -.infinity
-        s.lastActivityAt = now
-        // 置いたままなら、眠くなるまでをここから数え直す（すぐ眠り直さないように）
-        if s.stillSince != nil { s.stillSince = now }
+        interacted(&s, now)
         s.pending = nil
+        s.emotion = .neutral
+        s.emotionUntil = 0
 
         switch s.sleep {
         case .light, .deep:
-            wakeToGroggy(&s, now)
-            s.emotion = .neutral
-            s.emotionUntil = 0
-            cue(&s, .slowWake)
-        case .groggy:
-            // 小さな声で、ぼんやり返事をする
-            s.emotion = .neutral
-            s.emotionUntil = 0
-            fx.append(.sound(.mumble))
+            wakeWithJoy(&s, now)
         case .drowsy:
             // 眠気が覚めて返事をする
             becomeAwake(&s)
-            s.emotion = .neutral
-            s.emotionUntil = 0
             cue(&s, .blink)
             fx.append(.sound(.joy))
         case .awake:
             // きょろきょろと声の主を探し、返事の鳴き声と笑顔
-            s.emotion = .neutral
-            s.emotionUntil = 0
             cue(&s, .lookAround)
             s.pending = PendingReaction(
                 emotion: .joy,
@@ -422,13 +395,25 @@ public enum AliveMachine {
         }
     }
 
+    /// 寝ている状態から、やさしく起こされた（名前を呼ばれた・なでられた）。
+    /// 閉じた目が開いてから（AliveConfig.slowWakeMs）、笑顔・振動・鳴き声で喜ぶ。そのまま通常
+    static func wakeWithJoy(_ s: inout AliveState, _ now: Ms) {
+        wakeUp(&s, now)
+        cue(&s, .slowWake)
+        s.pending = PendingReaction(
+            emotion: .joy,
+            at: now + AliveConfig.slowWakeMs,
+            durationMs: emotionDurationMs(.joy),
+            effects: expressionEffects(.joy)
+        )
+    }
+
     /// みんなで作業しているときの合図（仕様書にない。みんなで作業する機能）
     static func onGroup(_ s: inout AliveState, _ signal: GroupSignal, _ now: Ms, _ rand: Rand, _ fx: inout [AliveEffect]) {
         switch signal {
         case .joined:
             s.inGroup = true
             // ひとりで眠りかけていた分は取り消し、みんなと一緒に眠る
-            s.cradleSleepAt = 0
             s.spontaneousDrowsy = false
         case .left:
             s.inGroup = false
@@ -436,18 +421,12 @@ public enum AliveMachine {
             guard !s.searching else { return }
             s.searching = true
             s.pending = nil
-            s.cradleSleepAt = 0
             s.spontaneousDrowsy = false
-            s.needsComfort = false
             s.recentTaps = []
-            s.lastDeepCallAt = -.infinity
-            // 寝ていれば、驚かず怒らずに目がゆっくり開いて起きる。眠そうなら眠気が覚める
+            // 寝ていれば、驚かず怒らずに目が開いて起きる。眠そうなら眠気が覚める
             switch s.sleep {
             case .light, .deep:
-                s.sleep = .awake
-                s.sleepStartedAt = nil
-                s.deepAt = 0
-                s.wokeAt = now
+                wakeUp(&s, now)
                 s.emotion = .neutral
                 s.emotionUntil = 0
                 cue(&s, .slowWake)
@@ -456,9 +435,6 @@ public enum AliveMachine {
                 s.emotion = .neutral
                 s.emotionUntil = 0
                 cue(&s, .blink)
-            case .groggy:
-                // 仲間に起こされて飛び起きた直後なら、驚いた顔はそのまま
-                becomeAwake(&s)
             case .awake:
                 break
             }
@@ -470,7 +446,7 @@ public enum AliveMachine {
             if s.stillSince != nil { s.stillSince = now }
         case .met:
             // 仲間とつながって、鎖を出して喜ぶ（起きていれば、ほかの感情の最中でも）
-            guard !s.suspended, s.sleep == .awake || s.sleep == .groggy else { return }
+            guard !s.suspended, s.sleep == .awake else { return }
             s.pending = nil
             setEmotion(&s, .linked, now, rand)
             fx.append(contentsOf: expressionEffects(.linked))
@@ -492,41 +468,35 @@ public enum AliveMachine {
             guard !s.suspended else { return }
             switch s.sleep {
             case .light, .deep:
-                wakeToGroggy(&s, now)
+                wakeUp(&s, now)
             case .drowsy:
                 becomeAwake(&s)
-            case .awake, .groggy:
+            case .awake:
                 return
             }
             s.pending = nil
-            s.lastDeepCallAt = -.infinity
-            s.lastActivityAt = now
             // 置いたままなら、また眠るまでをここから数え直す
-            if s.stillSince != nil { s.stillSince = now }
+            interacted(&s, now)
             setEmotion(&s, .surprise, now, rand)
             fx.append(contentsOf: expressionEffects(.surprise))
             cue(&s, .lookAround)
         }
     }
 
-    /// 寝ているところを持ち上げられた（インタラクション 37・44）。
-    /// 驚いて飛び起き、続けて戸惑う（深い眠りだった・何度も起こされていれば怒る）。そのあと寝起き
-    static func disturbFromSleep(_ s: inout AliveState, _ now: Ms, _ rand: Rand, _ fx: inout [AliveEffect], then: Emotion? = nil) {
-        let wasDeep = s.sleep == .deep
-        let again = now - s.lastRudeWakeAt < AliveConfig.rudeWakeAngerWindowMs
-        wakeToGroggy(&s, now)
-        s.lastRudeWakeAt = now
+    /// 寝ているところを持ち上げられた。
+    /// 驚いて飛び起き、続けて怒る（回されたときは目を回す）。そのまま通常になる
+    static func disturbFromSleep(_ s: inout AliveState, _ now: Ms, _ rand: Rand, _ fx: inout [AliveEffect], then: Emotion = .anger) {
+        wakeUp(&s, now)
 
         // 最重要演出：顔・「!」・振動・音を同じ瞬間に
         setEmotion(&s, .surprise, now, rand)
         fx.append(contentsOf: expressionEffects(.surprise))
 
-        let follow: Emotion = then ?? (wasDeep || again ? .anger : .confusion)
         s.pending = PendingReaction(
-            emotion: follow,
+            emotion: then,
             at: now + jitter(emotionDurationMs(.surprise), rand),
-            durationMs: jitter(emotionDurationMs(follow), rand),
-            effects: expressionEffects(follow)
+            durationMs: jitter(emotionDurationMs(then), rand),
+            effects: expressionEffects(then)
         )
     }
 
@@ -546,8 +516,6 @@ public enum AliveMachine {
         switch s.sleep {
         case .light, .deep:
             onMotionAsleep(&s, motion, now, rand, &fx)
-        case .groggy:
-            onMotionGroggy(&s, motion, now, rand, &fx)
         case .drowsy:
             onMotionDrowsy(&s, motion, now, rand, &fx)
         case .awake:
@@ -555,29 +523,16 @@ public enum AliveMachine {
         }
     }
 
-    /// 寝ている（インタラクション 37・40・41・44・47・48）
+    /// 寝ている。起きるのは手に持たれた・回されたときだけ。
+    /// 置いてある間の一瞬の揺れ（机の振動など）はセンサーの判定で捨てるので、ここには来ない
     static func onMotionAsleep(_ s: inout AliveState, _ motion: MotionEvent, _ now: Ms, _ rand: Rand, _ fx: inout [AliveEffect]) {
-        let deep = s.sleep == .deep
         switch motion {
         case .lift:
             disturbFromSleep(&s, now, rand, &fx)
         case .spin:
-            // 回され続けて目が回った（仕様書にない。持ち上げと同じく起きる）
+            // 回され続けて目が回った（持ち上げと同じく起きる）
             disturbFromSleep(&s, now, rand, &fx, then: .dizzy)
-        case .lightShake:
-            // 深い眠りでは反応しない。浅い眠りでは閉じ目のまま「?」、ときどき片目がうっすら開いて閉じる
-            guard !deep else { return }
-            setEmotion(&s, .question, now, rand)
-            if rand() < AliveConfig.peekEyeChance { cue(&s, .peekEye) }
-        case .strongShake:
-            // 起きない。浅い眠りでは「?」でもぞもぞ動く。深い眠りでは、いびきが一瞬止まってまた続く（インタラクション 48）
-            if deep {
-                pauseSnoring(&s, now)
-                return
-            }
-            setEmotion(&s, .question, now, rand)
-            cue(&s, .wiggle)
-        case .tilt, .still, .placed:
+        case .lightShake, .strongShake, .tilt, .still, .placed:
             break
         }
     }
@@ -588,25 +543,7 @@ public enum AliveMachine {
         s.sleepRhythmEpoch = s.snoreQuietUntil
     }
 
-    /// 寝起き（インタラクション 1・5・6・7）
-    static func onMotionGroggy(_ s: inout AliveState, _ motion: MotionEvent, _ now: Ms, _ rand: Rand, _ fx: inout [AliveEffect]) {
-        switch motion {
-        case .strongShake:
-            // 紫の「!?」で混乱する。寝起きのまま
-            s.pending = nil
-            setEmotion(&s, .confusion, now, rand)
-            fx.append(contentsOf: expressionEffects(.confusion))
-        case .spin:
-            s.pending = nil
-            setEmotion(&s, .dizzy, now, rand)
-            fx.append(contentsOf: expressionEffects(.dizzy))
-        case .lift, .lightShake, .tilt, .still, .placed:
-            // ぼんやりしたまま、体が揺れるだけ（体の動きは画面側の物理）
-            break
-        }
-    }
-
-    /// 眠そう（インタラクション 25・29・30・31）
+    /// 眠そう。傾ける以外は眠気が覚めて、起きているときと同じ反応をする
     static func onMotionDrowsy(_ s: inout AliveState, _ motion: MotionEvent, _ now: Ms, _ rand: Rand, _ fx: inout [AliveEffect]) {
         switch motion {
         case .lift:
@@ -625,8 +562,10 @@ public enum AliveMachine {
             setEmotion(&s, .dizzy, now, rand)
             fx.append(contentsOf: expressionEffects(.dizzy))
         case .lightShake:
-            // ゆりかごのように感じて眠気が進み、早く眠る（みんなで作業している間は、ひとりだけ先に眠らない）
-            if s.cradleSleepAt == 0 && !s.inGroup { s.cradleSleepAt = now + AliveConfig.cradleToSleepMs }
+            // 眠気が覚めて、通常と同じく「?」で首をかしげる
+            becomeAwake(&s)
+            setEmotion(&s, .question, now, rand)
+            fx.append(contentsOf: expressionEffects(.question))
         case .tilt, .still, .placed:
             // 顔が低いほうへずれるだけ。眠気は覚めない
             break
