@@ -116,6 +116,8 @@ struct SettingsView: View {
             .font(.system(size: 13, weight: warning ? .semibold : .regular))
             .foregroundStyle(warning ? Palette.surprise : Palette.textDim)
             .lineSpacing(4)
+            // 高さが足りなくても「…」で省かず、最後まで出す
+            .fixedSize(horizontal: false, vertical: true)
             .padding(.top, 8)
     }
 }
