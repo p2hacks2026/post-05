@@ -43,7 +43,7 @@ struct SleepTodayView: View {
                 togetherToday: together,
                 name: app.callName.display,
                 now: now,
-                startAngle: Self.clockAngle(now),
+                clockStart: Self.clockAngle(now),
                 collapse: collapsed ? 1 : 0,
                 toggle: {
                     withAnimation(.easeInOut(duration: 0.9)) { collapsed.toggle() }
@@ -75,7 +75,7 @@ struct SleepTodayView: View {
     }
 
     /// 時刻の、12時間の文字盤での角度（ラジアン。真上が 12時、時計回り）。
-    /// 12時間前も同じ角度になるので、輪はここから始まってここで終わる
+    /// 12時間の表示では、12時間前も同じ角度になるので、輪はここから始まってここで終わる
     static func clockAngle(_ date: Date) -> Double {
         let c = Calendar.current.dateComponents([.hour, .minute, .second, .nanosecond], from: date)
         let sec = Double((c.hour ?? 0) % 12) * 3600 + Double(c.minute ?? 0) * 60 + Double(c.second ?? 0)
@@ -97,14 +97,24 @@ private struct SleepDonutChart: View, Animatable {
     let name: String
     /// 今の時刻（12時間の表示の中心に出す）
     let now: Date
-    /// 輪の始まり（= 今の時刻の角度）
-    let startAngle: Double
+    /// 12時間の表示での輪の始まり（= 今の時刻の角度）
+    let clockStart: Double
     var collapse: Double
     let toggle: () -> Void
 
     var animatableData: Double {
         get { collapse }
         set { collapse = newValue }
+    }
+
+    /// 輪の始まりの角度。省いた表示（collapse = 1）では時計と合わないので、ふつうのゲージのように
+    /// 真上から始める。12時間の表示（0）では今の時刻の位置。切り替えるときは、近いほうの向きに回る
+    private var startAngle: Double {
+        let top = -Double.pi / 2
+        var offset = (clockStart - top).truncatingRemainder(dividingBy: 2 * .pi)
+        if offset < 0 { offset += 2 * .pi }
+        if offset > .pi { offset -= 2 * .pi }
+        return top + offset * (1 - collapse)
     }
 
     var body: some View {
@@ -241,7 +251,7 @@ private struct SleepDonutChart: View, Animatable {
             }
         }
 
-        // 今の時刻（輪の始まりと終わり）
+        // 今の時刻（輪の始まりと終わり。省いた表示では真上）
         let inner = radius - line / 2 - 4
         let outer = radius + line / 2 + 4
         let c = CGFloat(cos(startAngle)), s = CGFloat(sin(startAngle))

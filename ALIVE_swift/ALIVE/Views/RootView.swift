@@ -33,9 +33,6 @@ struct RootView: View {
 
     /// 開いている画面。nil なら基本画面
     @State private var panel: Panel?
-    /// 画面が開いた回数（開くたびに、中身が揺れながら出てくる）
-    @State private var settingsSwing = 0
-    @State private var sleepSwing = 0
     /// 指の動き（顔の座標で、設定画面が開く向きの成分。設定画面が開く向き・睡眠画面が閉じる向きが正）
     @State private var dragS: CGFloat = 0
     /// 今のスワイプの情報（始めた位置・そのときの顔の向き・開閉の向きのスワイプか）
@@ -71,8 +68,6 @@ struct RootView: View {
     /// 開閉の向きかどうかを決めるまでに動く距離 (pt)
     static let axisDecisionDistance: CGFloat = 12
     private static let settle = Animation.spring(response: 0.38, dampingFraction: 0.9)
-    /// 画面が開くとき：少し行き過ぎてから戻る
-    private static let open = Animation.spring(response: 0.5, dampingFraction: 0.62)
 
     var body: some View {
         // 画面全体を基準に並べる（顔をちょうど真ん中に置き、回転の中心も画面の中心にするため）。
@@ -283,12 +278,10 @@ struct RootView: View {
 
         return ZStack {
             panelView(SettingsView(), mark: Image(systemName: "gearshape.fill").font(.system(size: 20)),
-                      at: sEdge, size: size, metrics: m, pad: pad, shown: settingsShown, hinting: hinting,
-                      swing: settingsSwing)
+                      at: sEdge, size: size, metrics: m, pad: pad, shown: settingsShown, hinting: hinting)
                 .accessibilityHidden(panel != .settings)
             panelView(SleepTodayView(opened: panel == .sleepToday), mark: Image(systemName: "zzz").font(.system(size: 20, weight: .semibold)),
-                      at: sEdge.opposite, size: size, metrics: m, pad: pad, shown: sleepShown, hinting: hinting,
-                      swing: sleepSwing)
+                      at: sEdge.opposite, size: size, metrics: m, pad: pad, shown: sleepShown, hinting: hinting)
                 .accessibilityHidden(panel != .sleepToday)
             groupOverlay(pad: pad, hinting: hinting)
         }
@@ -300,10 +293,8 @@ struct RootView: View {
     /// 辺 edge に沿って置く画面（下地は付けない）。
     /// 辺の側に矢印とマークを固定して置き、中身はそのすぐ内側から、マークの下をくぐって出てくる。
     /// - shown: 出ている割合 0...1。矢印は 0 で開く向き（内向き）、1 で閉じる向き（外向き）を指す
-    /// - swing: 変わるたびに、中身が辺を支点にぶら下がった看板のように揺れてから止まる（開いたとき）
     private func panelView(_ content: some View, mark: some View, at edge: Edge, size: CGSize,
-                           metrics m: PanelMetrics, pad: EdgeInsets, shown: CGFloat, hinting: Bool,
-                           swing: Int) -> some View {
+                           metrics m: PanelMetrics, pad: EdgeInsets, shown: CGFloat, hinting: Bool) -> some View {
         let horizontal = edge == .leading || edge == .trailing
         var sidePad = pad // 中身の左右（開く向きと直角の向き）の余白だけ使う
         if horizontal { sidePad.leading = 0; sidePad.trailing = 0 } else { sidePad.top = 0; sidePad.bottom = 0 }
@@ -329,18 +320,6 @@ struct RootView: View {
         let body = content
             .padding(sidePad)
             .frame(width: w, height: h)
-            .keyframeAnimator(initialValue: 0.0, trigger: swing) { view, angle in
-                view.rotationEffect(.degrees(angle), anchor: Self.anchor(edge))
-            } keyframes: { _ in
-                KeyframeTrack {
-                    CubicKeyframe(0, duration: 0.1)
-                    CubicKeyframe(3.5, duration: 0.18)
-                    CubicKeyframe(-2.6, duration: 0.22)
-                    CubicKeyframe(1.5, duration: 0.22)
-                    CubicKeyframe(-0.7, duration: 0.2)
-                    CubicKeyframe(0, duration: 0.2)
-                }
-            }
             .offset(x: inward.dx * slide, y: inward.dy * slide)
             .frame(width: w, height: h)
             .clipped()
@@ -398,16 +377,6 @@ struct RootView: View {
             .allowsHitTesting(false)
             .accessibilityLabel("\(count + 1)人でみんなで作業しています")
             .accessibilityHidden(count == 0)
-        }
-    }
-
-    /// 辺 edge の真ん中（揺れの支点）
-    nonisolated private static func anchor(_ edge: Edge) -> UnitPoint {
-        switch edge {
-        case .top: return .top
-        case .bottom: return .bottom
-        case .leading: return .leading
-        case .trailing: return .trailing
         }
     }
 
@@ -518,14 +487,9 @@ struct RootView: View {
                 case .sleepToday:
                     if towardSettings { next = nil }
                 }
-                let opening = panel == nil && next != nil
-                withAnimation(opening ? Self.open : Self.settle) {
+                withAnimation(Self.settle) {
                     panel = next
                     dragS = 0
-                }
-                // 開いたら、中身が出てくる辺を支点に揺れる
-                if opening {
-                    if next == .settings { settingsSwing += 1 } else { sleepSwing += 1 }
                 }
             }
     }
